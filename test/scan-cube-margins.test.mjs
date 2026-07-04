@@ -163,5 +163,35 @@ await test('CUBO FÍSICO COMPLETO con margen desigual: las 6 caras capturan y el
   assert.equal(rec.payload[2], MAGIC[2]);
 });
 
+/** Baldosa canónica pixel-perfect (lo que produce warpToCanonical con captura ideal). */
+function paintCanon(cells, grid, faceIndex, size = 600){
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++){
+    const c = tileColorAt((x + 0.5) / size, (y + 0.5) / size, cells, grid, faceIndex) || WHITE;
+    const i = (y * size + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  return { data, size };
+}
+
+await test('TODAS las etiquetas mal (permutación cíclica de las 6): el decode aún reconstruye', async () => {
+  // El cubo físico confunde identidades de forma sistemática; los intercambios
+  // acotados de antes solo cubrían 1-2 confusiones. Con la asignación guiada por
+  // costo, cualquier permutación de etiquetas se recupera.
+  const built = await buildPayload({ secretText: 'etiquetas revueltas', realPass: 'frase etiquetas', hiddenEnabled: false, tier: 'mini' });
+  const indices = payloadToColorIndices(rsEncodePayloadToRaw(built.payload, built.grid, built.parity));
+  const canonByFace = {};
+  for (let f = 0; f < FACE_COUNT; f++){
+    const cells = faceSliceFromColorIndices(indices, built.grid, f);
+    canonByFace[(f + 1) % FACE_COUNT] = paintCanon(cells, built.grid, f); // ciclo completo
+  }
+  const t0 = Date.now();
+  const rec = decodeCanonicalFaces(canonByFace, TIERS);
+  const ms = Date.now() - t0;
+  assert.equal(rec.payload[0], MAGIC[0]);
+  assert.equal(rec.payload[1], MAGIC[1]);
+  console.log(`     (recuperada la asignación cíclica en ${ms} ms)`);
+});
+
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 if (failed) process.exit(1);

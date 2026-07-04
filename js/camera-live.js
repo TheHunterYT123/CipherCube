@@ -21,10 +21,14 @@ import { showToast, showError } from './ui.js';
 
 const SAMPLE_SIZE = 720;        // lado del lienzo cuadrado de muestreo (más px/celda en Pro)
 const GUIDE_INSET = 0.09;       // margen de la guía (coincide con el CSS .scan-frame)
-const STABLE_NEEDED = 2;        // detecciones estables antes de capturar (rápido pero no por un cuadro suelto)
+const STABLE_NEEDED = 5;        // detecciones estables antes de capturar (~350 ms: da tiempo a encuadrar)
 const DETECT_EVERY_MS = 70;     // periodicidad de detección (rápida: que "agarre" al instante)
 const STABLE_MAX_MISS = 5;      // cuadros sin detección tolerados sin reiniciar la cuenta (mal pulso)
-const ROTATE_PAUSE_MS = 1300;   // pausa con animación "gira el cubo"
+const ROTATE_PAUSE_MS = 2000;   // pausa con animación "gira el cubo"
+// Anti-ametralladora (reporte del usuario con el cubo físico: capturaba "en
+// chinga", sin tiempo de girar, y muchas caras con identidad equivocada):
+const REARM_MISSES = 4;         // tras capturar, exige perder la detección estos ticks (≈ girar el cubo de verdad) antes de re-armar
+const ID_CONFIRM = 2;           // lecturas de identidad IGUALES sobre la baldosa enderezada antes de capturar
 
 function guideCorners(){
   const m = Math.round(SAMPLE_SIZE * GUIDE_INSET);
@@ -73,6 +77,9 @@ export function createLiveScanner(config){
   // sobre la baldosa ya enderezada): así un encuadre torcido o borroso no se
   // captura como basura. Tolera cuadros perdidos para no desesperar con mal pulso.
   let stableFace = -1, stableCount = 0, stableMiss = 0;
+  // Re-armado tras capturar (hay que girar el cubo: la detección debe PERDERSE
+  // REARM_MISSES ticks) y confirmación de identidad (ID_CONFIRM lecturas iguales).
+  let rearmLeft = 0, pendingId = -1, pendingCount = 0;
   let lockBar = null;
   let captured = {};
   let lastDiagnosticUrl = null;
@@ -167,7 +174,7 @@ export function createLiveScanner(config){
     return warpToCanonical(img.data, SAMPLE_SIZE, SAMPLE_SIZE, corners, detection.rotation);
   }
 
-  function resetStable(){ stableFace = -1; stableCount = 0; stableMiss = 0; }
+  function resetStable(){ stableFace = -1; stableCount = 0; stableMiss = 0; pendingId = -1; pendingCount = 0; }
 
   /** Guarda UN cuadro ya enderezado como una cara. La identidad se lee de la propia
    * baldosa enderezada (readCanonicalFaceId), fiable porque las marcas caen en su
@@ -177,6 +184,7 @@ export function createLiveScanner(config){
   function finalizeCapture(canon, fallbackFace){
     setLock(false, 0);
     resetStable();
+    rearmLeft = REARM_MISSES; // exige mover el cubo antes de la siguiente captura
     const idInfo = readCanonicalFaceId(canon);
     const faceIndex = idInfo.ok ? idInfo.faceIndex : fallbackFace;
     const isNew = !captured[faceIndex];
@@ -192,7 +200,7 @@ export function createLiveScanner(config){
     }
     paused = true;
     showRotateHint();
-    if (!isNew) showToast('Esa cara ya estaba; muestra una nueva.');
+    if (!isNew) showToast('Esa cara ya estaba: se reemplazó con la nueva captura.');
   }
 
   /** Con 6 caras, reconstruye el cubo SIN frase para verificar el escaneo (punto:
@@ -268,6 +276,14 @@ export function createLiveScanner(config){
 
     const det = tryDetectFrame();
     if (!det.ok){
+      // Re-armado tras una captura: perder la detección es la señal de que el
+      // usuario SÍ está girando el cubo. Cuenta y re-arma.
+      if (rearmLeft > 0){
+        rearmLeft--;
+        resetStable(); setLock(false, 0);
+        setStatus(rearmLeft === 0 ? 'Listo — centra la nueva cara.' : 'Gira el cubo a otra cara…');
+        return;
+      }
       // No se ve cara. Tolera varios cuadros perdidos sin reiniciar la cuenta (mal
       // pulso / desenfoque momentáneo): así no se "desespera" el usuario.
       if (stableCount > 0 && ++stableMiss <= STABLE_MAX_MISS){
@@ -277,6 +293,13 @@ export function createLiveScanner(config){
         // más de enganchar que papel/pantalla; guiar el encuadre ayuda (punto 1).
         resetStable(); setLock(false, 0); setStatus(detectHint());
       }
+      return;
+    }
+    // Sigue viendo una cara justo después de capturar: NO armar todavía (antes
+    // re-capturaba la misma cara en ráfaga con identidades cambiantes — el "spam").
+    if (rearmLeft > 0){
+      resetStable(); setLock(false, 0);
+      setStatus('Capturada ✓ — gira el cubo a otra cara.');
       return;
     }
     stableMiss = 0;
@@ -289,9 +312,11 @@ export function createLiveScanner(config){
     // limpia (COMPUERTA de calidad). Esto evita capturar encuadres torcidos/borrosos
     // como basura — la causa de que "ya no descifre".
     const canon = warpCurrentFrame(det);
-    if (!readCanonicalFaceId(canon).ok){
+    const idInfo = readCanonicalFaceId(canon);
+    if (!idInfo.ok){
       // El cuadro entró torcido/borroso: no captura, pide enderezar y reintenta.
-      stableCount = 1;
+      stableCount = Math.max(1, STABLE_NEEDED - 1);
+      pendingId = -1; pendingCount = 0;
       setStatus('Mantén la cara recta y bien centrada…');
       return;
     }
@@ -299,8 +324,28 @@ export function createLiveScanner(config){
     // cara reventaría celdas y tumbaría el descifrado. No la captures: pide quitar el
     // reflejo y reintenta sola. El botón "Capturar ahora" sí puede forzarla.
     if (!faceScanQuality(canon).ok){
-      stableCount = 1;
+      stableCount = Math.max(1, STABLE_NEEDED - 1);
+      pendingId = -1; pendingCount = 0;
       setStatus('Reflejo en la cara — inclínala para quitar el brillo y muéstrala otra vez.');
+      return;
+    }
+    // Confirmación de IDENTIDAD: en el cubo físico una lectura suelta puede salir
+    // con la cara equivocada (marcas diminutas + margen de corte). Solo captura
+    // cuando la MISMA identidad se lee ID_CONFIRM veces seguidas sobre la baldosa
+    // ya enderezada; una lectura que fluctúa jamás captura.
+    if (idInfo.faceIndex === pendingId) pendingCount++;
+    else { pendingId = idInfo.faceIndex; pendingCount = 1; }
+    if (pendingCount < ID_CONFIRM){
+      setStatus('Confirmando la cara… mantén firme.');
+      return;
+    }
+    // No pisar una cara ya capturada desde el bucle automático (una identidad mal
+    // leída podía REEMPLAZAR una captura buena). "Capturar ahora" sí puede forzar.
+    if (captured[idInfo.faceIndex]){
+      stableCount = Math.max(1, STABLE_NEEDED - 1);
+      pendingCount = 1;
+      setLock(false, 0);
+      setStatus(`La cara ${idInfo.faceIndex + 1} ya está capturada ✓ — gira el cubo a OTRA cara.`);
       return;
     }
     finalizeCapture(canon, det.faceIndex);
@@ -360,7 +405,7 @@ export function createLiveScanner(config){
 
   function resetScan(){
     captured = {};
-    resetStable(); paused = false;
+    resetStable(); paused = false; rearmLeft = 0;
     verifying = false; verifyCycles = 0;
     scanVersion++; lastReconstruction = null; lastVerifiedVersion = -1;
     setLock(false, 0);
@@ -443,6 +488,7 @@ export function createLiveScanner(config){
     delete captured[worst];
     scanVersion++; lastReconstruction = null;
     resetStable(); paused = false;
+    rearmLeft = 0; // se re-pide la MISMA cara: no exigir girar el cubo
     if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
     renderProgress();
     setStatus(`La cara ${worst + 1} salió con reflejo o daño (${worstN}/${rep.perFaceTotal[worst]} bloques). Muéstrala otra vez, inclinándola para que NO le dé la luz; se recaptura sola y se descifra solo.`);

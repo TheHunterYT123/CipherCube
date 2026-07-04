@@ -831,27 +831,61 @@ function clusterClassifyFaces(canonByFace, grid){
   return facesByIndex;
 }
 
-/** Permutaciones candidatas para reasignar caras mal etiquetadas, CERCA de la
- * identidad: identidad, todos los intercambios SIMPLES (una cara confundida con
- * otra) y todos los intercambios DOBLES disjuntos (dos confusiones). Cubre el
- * caso real del problema #4 ("a veces piensa que es otra cara" = una o dos caras
- * cruzadas) sin pagar las 720 permutaciones completas, que congelarían varios
- * segundos el móvil cuando un escaneo es genuinamente malo. Una mezcla total
- * (las 6 caras en un ciclo) no es un patrón real de lectura de identidad. */
-function* candidatePermutations(n){
-  const id = Array.from({ length: n }, (_, i) => i);
-  yield id.slice();
-  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++){
-    const p = id.slice(); const t = p[a]; p[a] = p[b]; p[b] = t; yield p;
+/** Permutaciones candidatas para reasignar caras mal etiquetadas, guiadas por la
+ * ESTRUCTURA de Reed-Solomon en vez de enumerar a ciegas. Clave: cada cara ocupa
+ * un rango de BYTES contiguo y byte-alineado del flujo (grid²·3 bits es múltiplo
+ * de 8 en todos los tiers), así que los bloques RS que caen COMPLETOS dentro de
+ * una posición dependen solo de qué baldosa se coloque ahí. Se evalúa la matriz
+ * de costo 6×6 (bloques irrecuperables si la baldosa c va en la posición f: 36
+ * chequeos baratos) y se ordenan las 720 permutaciones por costo predicho. La
+ * asignación correcta queda de primera aunque TODAS las etiquetas estén mal (el
+ * cubo físico con margen de corte desigual las confunde sistemáticamente; los
+ * intercambios acotados de antes solo cubrían 1-2 confusiones). Un escaneo
+ * genuinamente malo produce costos altos en toda la matriz y se poda casi todo
+ * → no congela el móvil. */
+function permCandidatesByCost(cellsList, grid, parity){
+  const per = grid * grid;
+  const bytesPerFace = (per * 3) / 8;
+  const { numBlocks, k } = effectiveCapacityForGrid(grid, parity);
+  // Bytes de cada baldosa aislada (mismo empaquetado que el flujo completo).
+  const chunks = cellsList.map(cells => colorIndicesToPayload(cells, bytesPerFace));
+  // Bloques RS contenidos por completo en cada posición.
+  const fullBlocks = [];
+  for (let f = 0; f < FACE_COUNT; f++){
+    const list = [];
+    for (let i = Math.ceil((f * bytesPerFace) / RS_N); (i + 1) * RS_N <= (f + 1) * bytesPerFace && i < numBlocks; i++) list.push(i);
+    fullBlocks.push(list);
   }
-  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++)
-    for (let c = a + 1; c < n; c++){ if (c === b) continue;
-      for (let d = c + 1; d < n; d++){ if (d === b) continue;
-        const p = id.slice();
-        let t = p[a]; p[a] = p[b]; p[b] = t; t = p[c]; p[c] = p[d]; p[d] = t;
-        yield p;
+  // cost[f][c] = bloques irrecuperables si la baldosa c se coloca en la posición f.
+  const cost = [];
+  for (let f = 0; f < FACE_COUNT; f++){
+    cost.push(new Array(FACE_COUNT).fill(0));
+    for (let c = 0; c < FACE_COUNT; c++){
+      for (const i of fullBlocks[f]){
+        const off = i * RS_N - f * bytesPerFace;
+        if (!rsDecodeBlock(chunks[c].slice(off, off + RS_N), k, parity).success) cost[f][c]++;
       }
     }
+  }
+  // Todas las permutaciones, ordenadas por costo predicho.
+  const perms = [];
+  const stack = [];
+  (function rec(pos, used, acc){
+    if (pos === FACE_COUNT){ perms.push({ p: stack.slice(), acc }); return; }
+    for (let c = 0; c < FACE_COUNT; c++){
+      if (used & (1 << c)) continue;
+      stack.push(c);
+      rec(pos + 1, used | (1 << c), acc + cost[pos][c]);
+      stack.pop();
+    }
+  })(0, 0, 0);
+  perms.sort((a, b) => a.acc - b.acc);
+  // Poda: solo las cercanas al mejor costo (la validación RS completa es lo caro);
+  // si hasta el mejor costo es alto, el escaneo es basura y casi no se intenta nada.
+  const best = perms[0].acc;
+  const totalFull = fullBlocks.reduce((s, l) => s + l.length, 0);
+  const maxTry = best > totalFull * 0.4 ? 3 : 48;
+  return perms.filter(o => o.acc <= best + 2).slice(0, maxTry).map(o => o.p);
 }
 
 /** Dadas las 6 caras enderezadas (objeto {faceIndex: canon}), prueba cada
@@ -908,7 +942,11 @@ export function decodeCanonicalFaces(canonByFace, tiers, opts = {}){
   // reutiliza: solo paga re-muestreos. Van al final: solo corren si todo lo
   // probado falló, así que el caso limpio no cambia ni se paga nada nuevo.
   const WIDE_OFFSETS = [[0.08, 0], [-0.08, 0], [0, 0.08], [0, -0.08]];
-  const COLOR_MODES = ['mean', 'median', 'cluster', 'cw', 'cwfix'];
+  // Dos TANDAS de modos: los probados/baratos agotan identidad Y permutación antes
+  // de pagar los anchos (que ajustan k-means por grid). Así un cubo limpio con las
+  // etiquetas revueltas (cubo físico) se resuelve en la tanda barata en <1 s, en
+  // vez de esperar ~7 s a que la fase identidad agote los modos caros.
+  const MODE_GROUPS = [['mean', 'median', 'cluster'], ['cw', 'cwfix']];
   const wideModelByGrid = {};
   const sampleCache = new Map(); // `${mode}:${grid}` → resultado (evita repetir k-means en fase permute)
   /** Índices de los bloques RS que no validan para estas celdas (paridad base). */
@@ -965,13 +1003,20 @@ export function decodeCanonicalFaces(canonByFace, tiers, opts = {}){
     sampleCache.set(key, out);
     return out;
   };
+  for (const modeGroup of MODE_GROUPS){
   for (const phase of phases){
-    for (const mode of COLOR_MODES){
+    for (const mode of modeGroup){
       for (const tierKey of Object.keys(tiers)){
         const grid = tiers[tierKey].grid, cap = capacityBytesForGrid(grid);
         let sampled;
         try{ sampled = sampleByMode(mode, grid); } catch(_){ continue; }
-        for (const perm of (phase === 'identity' ? [[0, 1, 2, 3, 4, 5]] : candidatePermutations(FACE_COUNT))){
+        // Fase permute: candidatos guiados por costo, memorizados por (modo, grid)
+        // sobre la misma entrada de caché del muestreo (no recalcular la matriz).
+        if (phase === 'permute' && !sampled.perms){
+          try{ sampled.perms = permCandidatesByCost(sampled.cells, grid, parityCandidatesForGrid(grid)[0]); }
+          catch(_){ sampled.perms = []; }
+        }
+        for (const perm of (phase === 'identity' ? [[0, 1, 2, 3, 4, 5]] : sampled.perms)){
           if (phase === 'permute' && perm.every((v, i) => v === i)) continue; // ya probada en fase identity
           const indices = [], distArr = sampled.dist ? [] : null;
           for (let f = 0; f < FACE_COUNT; f++){
@@ -999,6 +1044,7 @@ export function decodeCanonicalFaces(canonByFace, tiers, opts = {}){
         }
       }
     }
+  }
   }
   throw new Error('No se pudo reconstruir el cubo con ninguna capacidad. Reescanea las caras con buena luz.');
 }
