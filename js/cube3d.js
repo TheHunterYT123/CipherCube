@@ -284,23 +284,59 @@ const DETECT_SHRINKS = [1, 0.97, 1.05, 0.94, 1.1, 0.91, 1.15, 0.88, 1.2, 0.85];
 // para que un encuadre recto retorne de inmediato (coste casi nulo en ese caso).
 const DETECT_FINE_DEG = [0, -6, 6];
 
+// Corrimientos del CENTRO de la baldosa respecto a la guía (fracción del lado).
+// Un cubo físico con el margen blanco cortado DESIGUAL alrededor del marco deja la
+// baldosa impresa descentrada dentro de la cara: solo escalas concéntricas nunca la
+// encuentran (medido: margen 2%/8% → no detecta, o detecta la cara equivocada).
+// (0,0) primero: el caso bien centrado (papel/pantalla) retorna igual de rápido.
+const DETECT_OFFSETS = [0, -0.04, 0.04, -0.08, 0.08];
+
 export function detectTile(data, w, h, corners){
   const sample = makeSampler(data, w, h, corners);
   const MARK = 0.012; // radio normalizado para promediar marcas (estabiliza con cámara)
-  const at = (nx, ny, s) => (s === 1 ? [nx, ny] : [0.5 + (nx - 0.5) * s, 0.5 + (ny - 0.5) * s]);
+  const gsize = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]);
+  const gcx = (corners[0][0] + corners[2][0]) / 2, gcy = (corners[0][1] + corners[2][1]) / 2;
   for (let k = 0; k < 4; k++){
     for (const fine of DETECT_FINE_DEG){
       const rot = (nx, ny) => rotPointDeg(nx, ny, k * 90 + fine);
       for (const s of DETECT_SHRINKS){
-        const pattern = FINDER_CENTERS.map(([cx, cy]) => { const [px, py] = at(cx, cy, s); const [rx, ry] = rot(px, py); return isDark(sample.avg(rx, ry, MARK)); });
-        if (!pattern.every((d, i) => d === CANONICAL_DARK[i])) continue;
-        const frameDark = [[0.5, F / 2], [0.5, 1 - F / 2], [F / 2, 0.5], [1 - F / 2, 0.5]]
-          .every(([fx, fy]) => { const [px, py] = at(fx, fy, s); const [rx, ry] = rot(px, py); return isDark(sample.avg(rx, ry, MARK)); });
-        if (!frameDark) continue;
-        let faceIndex = 0;
-        for (let b = 0; b < 3; b++){ const [px, py] = at(ID_BIT_X[b], ID_BIT_Y, s); const [rx, ry] = rot(px, py); faceIndex = (faceIndex << 1) | (isDark(sample.avg(rx, ry, MARK)) ? 1 : 0); }
-        if (faceIndex < 0 || faceIndex >= FACE_COUNT) continue;
-        return { ok: true, faceIndex, rotation: k };
+        for (const ty of DETECT_OFFSETS){
+          for (const tx of DETECT_OFFSETS){
+            // baldosa candidata: guía escalada s y corrida (tx,ty); las marcas se
+            // muestrean en su posición dentro de ESA baldosa. Chequeos con salida
+            // temprana: la mayoría de candidatos mueren en la primera marca.
+            const at = (nx, ny) => [0.5 + (nx - 0.5) * s + tx, 0.5 + (ny - 0.5) * s + ty];
+            let ok = true;
+            for (let i = 0; i < 4 && ok; i++){
+              const [px, py] = at(FINDER_CENTERS[i][0], FINDER_CENTERS[i][1]);
+              const [rx, ry] = rot(px, py);
+              if (isDark(sample.avg(rx, ry, MARK)) !== CANONICAL_DARK[i]) ok = false;
+            }
+            if (!ok) continue;
+            for (const [fx, fy] of [[0.5, F / 2], [0.5, 1 - F / 2], [F / 2, 0.5], [1 - F / 2, 0.5]]){
+              const [px, py] = at(fx, fy);
+              const [rx, ry] = rot(px, py);
+              if (!isDark(sample.avg(rx, ry, MARK))){ ok = false; break; }
+            }
+            if (!ok) continue;
+            let faceIndex = 0;
+            for (let b = 0; b < 3; b++){
+              const [px, py] = at(ID_BIT_X[b], ID_BIT_Y);
+              const [rx, ry] = rot(px, py);
+              faceIndex = (faceIndex << 1) | (isDark(sample.avg(rx, ry, MARK)) ? 1 : 0);
+            }
+            if (faceIndex < 0 || faceIndex >= FACE_COUNT) continue;
+            // Cuadro REAL de la baldosa encontrada (en píxeles de la imagen): la guía
+            // escalada y corrida. refineTileCorners parte de aquí en vez de la guía
+            // cruda, clave con el margen de corte desigual del cubo físico.
+            const half = gsize * s / 2, ox = tx * gsize, oy = ty * gsize;
+            const tileCorners = [
+              [gcx - half + ox, gcy - half + oy], [gcx + half + ox, gcy - half + oy],
+              [gcx + half + ox, gcy + half + oy], [gcx - half + ox, gcy + half + oy],
+            ];
+            return { ok: true, faceIndex, rotation: k, corners: tileCorners };
+          }
+        }
       }
     }
   }
@@ -347,8 +383,16 @@ function lumaAt(data, w, x, y){ const i = ((y | 0) * w + (x | 0)) * 4; return 0.
  * puede venir fundido con un fondo oscuro), reaparece la banda BLANCA interior
  * (racha clara de al menos `minLight`). Cualquier racha clara ANTERIOR al marco
  * (papel del fondo) se ignora. Así el resultado no depende de si el exterior de
- * la baldosa es claro u oscuro. */
-function scanInnerFrameEdge(data, w, h, x0, y0, dx, dy, steps, thr, minDark, minLight){
+ * la baldosa es claro u oscuro.
+ *
+ * `sMin`/`sMax` (opcionales) acotan DÓNDE puede caer la transición aceptada, en
+ * pasos desde el arranque. Los necesita el CUBO FÍSICO: alrededor del marco queda
+ * un margen blanco de corte y, más afuera, las otras caras del cubo (oscuras o de
+ * colores). Sin ventana, la transición fondo-oscuro → margen-blanco se confunde
+ * con marco → banda y el afinado ancla en el borde del corte (medido: canónica
+ * corrida, identidad ilegible). Una transición demasiado temprana se DESCARTA y
+ * se sigue caminando en busca del marco real. */
+function scanInnerFrameEdge(data, w, h, x0, y0, dx, dy, steps, thr, minDark, minLight, sMin = 0, sMax = Infinity){
   let dark = 0, frameSeen = false, lightStart = -1, light = 0;
   for (let s = 0; s < steps; s++){
     const x = x0 + dx * s, y = y0 + dy * s;
@@ -358,6 +402,12 @@ function scanInnerFrameEdge(data, w, h, x0, y0, dx, dy, steps, thr, minDark, min
       if (dark >= minDark) frameSeen = true;
     } else if (frameSeen){
       if (lightStart < 0) lightStart = s;
+      if (lightStart < sMin){
+        // Transición antes de la ventana: era fondo→margen de corte, no el marco.
+        frameSeen = false; dark = 0; light = 0; lightStart = -1;
+        continue;
+      }
+      if (lightStart > sMax) return null;
       if (++light >= minLight) return [x0 + dx * lightStart, y0 + dy * lightStart];
     } else {
       dark = 0; // racha clara previa al marco (fondo de papel): se ignora
@@ -418,7 +468,7 @@ function intersect(vert, horz){
  * SOLO DIAGNÓSTICO: incluye en el resultado por qué se aceptó o se descartó el
  * afinado (`reason`), para poder ver en una foto real si esta etapa está
  * funcionando o cayendo siempre al fallback (que es mucho menos preciso). */
-export function refineTileCornersDebug(data, w, h, corners, rotation){
+export function refineTileCornersDebug(data, w, h, corners, rotation, opts = {}){
   const square = [[0, 0], [1, 0], [1, 1], [0, 1]];
   const H = computeHomography(square, corners);
   const tileSpan = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]);
@@ -433,7 +483,20 @@ export function refineTileCornersDebug(data, w, h, corners, rotation){
   const margin = tileSpan * 0.14;             // arranca fuera del guide
   const steps = Math.round(tileSpan * 0.45);  // alcance del barrido (atraviesa marco→banda)
   const minDark = Math.max(4, Math.round(F * tileSpan * 0.45));  // ~mitad del grosor del marco
-  const minLight = Math.max(4, Math.round(B * tileSpan * 0.12)); // confirma la banda blanca interior
+  // Con esquinas CONFIABLES (vienen de detectTile con escala+corrimiento, no de la
+  // guía cruda), DOS filtros distinguen el marco real del margen blanco de corte
+  // del cubo físico (fondo-oscuro→margen se confunde con marco→banda):
+  //  · ventana posicional: el borde interior cae cerca de margin + F·span; las
+  //    transiciones más tempranas (el corte) se descartan y se sigue caminando.
+  //  · racha blanca LARGA: tras el marco viene la banda entera (≈B·span); se exige
+  //    ~55% de B, que un margen de corte típico no alcanza. Cubre el caso en que la
+  //    cuantización de la detección (pasos de 4%) mete el corte dentro de la ventana.
+  // Sin esquinas confiables (compatibilidad) ambos filtros quedan apagados.
+  const minLight = opts.trustCorners
+    ? Math.max(6, Math.round(B * tileSpan * 0.55))
+    : Math.max(4, Math.round(B * tileSpan * 0.12));
+  const sMin = opts.trustCorners ? Math.round(margin + tileSpan * 0.02) : 0;
+  const sMax = opts.trustCorners ? Math.round(margin + (F + B) * tileSpan) : Infinity;
   // Posiciones de barrido en BANDA BLANCA limpia. En los bordes sup/inf se evitan
   // los finders (esquinas) y los 3 bits de identidad (centro, x≈0.394–0.606); en
   // izq/der solo hay finders en las esquinas. Se toman VARIAS posiciones por arista
@@ -448,14 +511,14 @@ export function refineTileCornersDebug(data, w, h, corners, rotation){
   const leftPts = [], rightPts = [], topPts = [], botPts = [];
   for (const t of fracsLR){
     const y = lerp(yT0, yB0, t);
-    const pL = scanInnerFrameEdge(data, w, h, xL0 - margin, y, 1, 0, steps, thr, minDark, minLight);
-    const pR = scanInnerFrameEdge(data, w, h, xR0 + margin, y, -1, 0, steps, thr, minDark, minLight);
+    const pL = scanInnerFrameEdge(data, w, h, xL0 - margin, y, 1, 0, steps, thr, minDark, minLight, sMin, sMax);
+    const pR = scanInnerFrameEdge(data, w, h, xR0 + margin, y, -1, 0, steps, thr, minDark, minLight, sMin, sMax);
     if (pL) leftPts.push(pL); if (pR) rightPts.push(pR);
   }
   for (const t of fracsTB){
     const x = lerp(xL0, xR0, t);
-    const pT = scanInnerFrameEdge(data, w, h, x, yT0 - margin, 0, 1, steps, thr, minDark, minLight);
-    const pB = scanInnerFrameEdge(data, w, h, x, yB0 + margin, 0, -1, steps, thr, minDark, minLight);
+    const pT = scanInnerFrameEdge(data, w, h, x, yT0 - margin, 0, 1, steps, thr, minDark, minLight, sMin, sMax);
+    const pB = scanInnerFrameEdge(data, w, h, x, yB0 + margin, 0, -1, steps, thr, minDark, minLight, sMin, sMax);
     if (pT) topPts.push(pT); if (pB) botPts.push(pB);
   }
   const counts = { left: leftPts.length, right: rightPts.length, top: topPts.length, bot: botPts.length };
@@ -500,9 +563,11 @@ export function refineTileCornersDebug(data, w, h, corners, rotation){
 }
 
 /** Afina las 4 esquinas de la baldosa por detección de bordes del marco. Devuelve
- * las esquinas originales si algo no cuadra (nunca empeora la captura). */
-export function refineTileCorners(data, w, h, corners, rotation){
-  return refineTileCornersDebug(data, w, h, corners, rotation).corners;
+ * las esquinas originales si algo no cuadra (nunca empeora la captura).
+ * opts.trustCorners: las esquinas vienen de detectTile (escala+corrimiento ya
+ * resueltos) → activa la ventana anti margen-de-corte del cubo físico. */
+export function refineTileCorners(data, w, h, corners, rotation, opts){
+  return refineTileCornersDebug(data, w, h, corners, rotation, opts).corners;
 }
 
 /** Promedia el RGB sobre una caja centrada (en coordenadas normalizadas) del lienzo canónico. */

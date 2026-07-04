@@ -158,7 +158,12 @@ export function createLiveScanner(config){
    * corrida aunque la cara se haya "detectado bien". */
   function warpCurrentFrame(detection){
     const img = cleanCtx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    const corners = refineTileCorners(img.data, SAMPLE_SIZE, SAMPLE_SIZE, guideCorners(), detection.rotation);
+    // Si la detección localizó la baldosa (escala + corrimiento — clave con el cubo
+    // físico de margen de corte desigual), el afinado parte de ESE cuadro y activa
+    // la ventana que ignora la transición falsa fondo→margen. Con la guía cruda
+    // (compatibilidad) se comporta como siempre.
+    const base = detection.corners || guideCorners();
+    const corners = refineTileCorners(img.data, SAMPLE_SIZE, SAMPLE_SIZE, base, detection.rotation, { trustCorners: !!detection.corners });
     return warpToCanonical(img.data, SAMPLE_SIZE, SAMPLE_SIZE, corners, detection.rotation);
   }
 
@@ -528,6 +533,25 @@ export function createLiveScanner(config){
     });
     els.resetBtn.addEventListener('click', resetScan);
     els.actionBtn.addEventListener('click', runAction);
+    // Diagnóstico de CAMPO para fallos de DETECCIÓN (el de descifrado solo existe
+    // con 6 caras capturadas): guarda el cuadro crudo de muestreo (720×720, PNG
+    // sin pérdida) tal como lo ve detectTile. Con esa imagen se reproduce offline
+    // exactamente por qué una cara no se detecta (cubo físico, luz, encuadre).
+    if (config.diagnostic && els.resetBtn && els.resetBtn.parentNode){
+      const raw = document.createElement('button');
+      raw.className = 'btn btn-secondary btn-sm';
+      raw.id = 'liveRawFrameBtn';
+      raw.textContent = 'Guardar lo que ve la cámara';
+      raw.addEventListener('click', () => {
+        if (!running){ showError('La cámara no está activa.'); return; }
+        const a = document.createElement('a');
+        a.href = cleanCanvas.toDataURL('image/png');
+        a.download = `ciphercube-camara-${Date.now()}.png`;
+        a.click();
+        showToast('Guardada. Si una cara no se detecta, envía esta imagen como ARCHIVO (sin comprimir).');
+      });
+      els.resetBtn.parentNode.appendChild(raw);
+    }
     renderProgress();
   }
 

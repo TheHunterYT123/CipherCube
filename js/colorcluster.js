@@ -88,13 +88,22 @@ function labelClusters(centroids){
   return map;
 }
 
-/* ---- k-means++ ---- */
-function kmeanspp(points, k){
-  const seeds = [points[(Math.random() * points.length) | 0].slice()];
+/* ---- k-means++ ----
+   DETERMINISTA a propósito (PRNG sembrado, no Math.random): el mismo escaneo debe
+   clasificar SIEMPRE igual. Con Math.random, un escaneo al filo (p. ej. pantalla
+   con moiré fuerte) descifraba o no según la suerte del sorteo de semillas —
+   inaceptable para el usuario e imposible de testear. Los reinicios usan semillas
+   distintas entre sí, así que la protección contra mínimos locales se conserva. */
+function makeRng(seed){
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+function kmeanspp(points, k, rnd){
+  const seeds = [points[(rnd() * points.length) | 0].slice()];
   while (seeds.length < k){
     const d2 = points.map(p => { let bd = Infinity; for (const s of seeds){ const d = (s[0]-p[0])**2+(s[1]-p[1])**2+(s[2]-p[2])**2; if (d < bd) bd = d; } return bd; });
     let sum = 0; for (const d of d2) sum += d;
-    let r = Math.random() * sum, i = 0; while (i < d2.length - 1 && r > d2[i]){ r -= d2[i]; i++; }
+    let r = rnd() * sum, i = 0; while (i < d2.length - 1 && r > d2[i]){ r -= d2[i]; i++; }
     seeds.push(points[i].slice());
   }
   return seeds;
@@ -143,10 +152,11 @@ export function fitAdaptiveModel(facesRgb){
   }
 
   // Varios reinicios k-means++; nos quedamos con la menor inercia (evita mínimos
-  // locales que fusionarían dos colores en un solo grupo).
+  // locales que fusionarían dos colores en un solo grupo). Semillas deterministas
+  // y distintas por reinicio (ver nota sobre kmeanspp).
   let bestCent = null, bestInertia = Infinity;
   for (let t = 0; t < KMEANS_RESTARTS; t++){
-    const cent = kmeans(sample, kmeanspp(sample, 8), KMEANS_ITERS);
+    const cent = kmeans(sample, kmeanspp(sample, 8, makeRng(0x9e3779b9 ^ (t * 0x85ebca6b))), KMEANS_ITERS);
     let inertia = 0;
     for (const p of sample){ let bd = Infinity; for (const c of cent){ const d = (c[0]-p[0])**2+(c[1]-p[1])**2+(c[2]-p[2])**2; if (d < bd) bd = d; } inertia += bd; }
     if (inertia < bestInertia){ bestInertia = inertia; bestCent = cent; }
