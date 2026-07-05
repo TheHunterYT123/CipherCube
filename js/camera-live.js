@@ -27,7 +27,8 @@ const STABLE_MAX_MISS = 5;      // cuadros sin detección tolerados sin reinicia
 const ROTATE_PAUSE_MS = 2000;   // pausa con animación "gira el cubo"
 // Anti-ametralladora (reporte del usuario con el cubo físico: capturaba "en
 // chinga", sin tiempo de girar, y muchas caras con identidad equivocada):
-const REARM_MISSES = 4;         // tras capturar, exige perder la detección estos ticks (≈ girar el cubo de verdad) antes de re-armar
+const REARM_MISSES = 2;         // tras capturar: perder la detección estos ticks re-arma (girando casi siempre se pierde un instante)
+const REARM_NEWFACE = 2;        // ...o leer una identidad DISTINTA a la recién capturada estos ticks (ya está mostrando otra cara)
 const ID_CONFIRM = 2;           // lecturas de identidad IGUALES sobre la baldosa enderezada antes de capturar
 
 function guideCorners(){
@@ -77,9 +78,9 @@ export function createLiveScanner(config){
   // sobre la baldosa ya enderezada): así un encuadre torcido o borroso no se
   // captura como basura. Tolera cuadros perdidos para no desesperar con mal pulso.
   let stableFace = -1, stableCount = 0, stableMiss = 0;
-  // Re-armado tras capturar (hay que girar el cubo: la detección debe PERDERSE
-  // REARM_MISSES ticks) y confirmación de identidad (ID_CONFIRM lecturas iguales).
-  let rearmLeft = 0, pendingId = -1, pendingCount = 0;
+  // Re-armado tras capturar (girar el cubo = perder la detección o ver OTRA
+  // identidad) y confirmación de identidad (ID_CONFIRM lecturas iguales).
+  let rearmLeft = 0, rearmDiff = 0, lastCapturedId = -1, pendingId = -1, pendingCount = 0;
   let lockBar = null;
   let captured = {};
   let lastDiagnosticUrl = null;
@@ -184,9 +185,10 @@ export function createLiveScanner(config){
   function finalizeCapture(canon, fallbackFace){
     setLock(false, 0);
     resetStable();
-    rearmLeft = REARM_MISSES; // exige mover el cubo antes de la siguiente captura
     const idInfo = readCanonicalFaceId(canon);
     const faceIndex = idInfo.ok ? idInfo.faceIndex : fallbackFace;
+    // Re-armado: la siguiente captura espera perder la detección O ver otra cara.
+    rearmLeft = REARM_MISSES; rearmDiff = REARM_NEWFACE; lastCapturedId = faceIndex;
     const isNew = !captured[faceIndex];
     captured[faceIndex] = canon;
     scanVersion++; lastReconstruction = null; // las caras cambiaron: invalida la cache
@@ -275,15 +277,35 @@ export function createLiveScanner(config){
     if (Object.keys(captured).length >= FACE_COUNT) return;
 
     const det = tryDetectFrame();
-    if (!det.ok){
-      // Re-armado tras una captura: perder la detección es la señal de que el
-      // usuario SÍ está girando el cubo. Cuenta y re-arma.
-      if (rearmLeft > 0){
-        rearmLeft--;
+    // ---- Re-armado tras capturar: hay que pasar a OTRA cara antes de capturar de
+    // nuevo. Se re-arma por CUALQUIERA de dos señales, la que ocurra primero:
+    //   (a) se pierde la detección REARM_MISSES ticks (girando casi siempre pasa), o
+    //   (b) se lee una identidad DISTINTA a la recién capturada REARM_NEWFACE ticks
+    //       (ya estás mostrando otra cara sin haber perdido nunca el cubo — la queja
+    //       del usuario: "aunque ya lo cambié, sigue esperando").
+    if (rearmLeft > 0 || rearmDiff > 0){
+      if (!det.ok){
+        rearmDiff = REARM_NEWFACE;              // sin cara: reinicia el conteo por-id
+        if (--rearmLeft <= 0){ rearmLeft = 0; setStatus('Listo — centra la nueva cara.'); }
+        else setStatus('Gira el cubo a otra cara…');
         resetStable(); setLock(false, 0);
-        setStatus(rearmLeft === 0 ? 'Listo — centra la nueva cara.' : 'Gira el cubo a otra cara…');
         return;
       }
+      // Hay cara: ¿es DISTINTA de la recién capturada? La id fiable es la de la
+      // baldosa enderezada, no la barata de detectTile.
+      const idNow = readCanonicalFaceId(warpCurrentFrame(det));
+      if (idNow.ok && idNow.faceIndex !== lastCapturedId){
+        if (--rearmDiff <= 0){ rearmLeft = 0; rearmDiff = 0; /* re-armado: cae al flujo normal */ }
+        else { resetStable(); setLock(false, 0); setStatus('Nueva cara detectada…'); return; }
+      } else {
+        rearmLeft = Math.max(rearmLeft, 1);     // misma cara aún a la vista: sigue esperando
+        rearmDiff = REARM_NEWFACE;
+        resetStable(); setLock(false, 0);
+        setStatus('Capturada ✓ — gira el cubo a otra cara.');
+        return;
+      }
+    }
+    if (!det.ok){
       // No se ve cara. Tolera varios cuadros perdidos sin reiniciar la cuenta (mal
       // pulso / desenfoque momentáneo): así no se "desespera" el usuario.
       if (stableCount > 0 && ++stableMiss <= STABLE_MAX_MISS){
@@ -293,13 +315,6 @@ export function createLiveScanner(config){
         // más de enganchar que papel/pantalla; guiar el encuadre ayuda (punto 1).
         resetStable(); setLock(false, 0); setStatus(detectHint());
       }
-      return;
-    }
-    // Sigue viendo una cara justo después de capturar: NO armar todavía (antes
-    // re-capturaba la misma cara en ráfaga con identidades cambiantes — el "spam").
-    if (rearmLeft > 0){
-      resetStable(); setLock(false, 0);
-      setStatus('Capturada ✓ — gira el cubo a otra cara.');
       return;
     }
     stableMiss = 0;
@@ -405,7 +420,7 @@ export function createLiveScanner(config){
 
   function resetScan(){
     captured = {};
-    resetStable(); paused = false; rearmLeft = 0;
+    resetStable(); paused = false; rearmLeft = 0; rearmDiff = 0; lastCapturedId = -1;
     verifying = false; verifyCycles = 0;
     scanVersion++; lastReconstruction = null; lastVerifiedVersion = -1;
     setLock(false, 0);
@@ -488,7 +503,7 @@ export function createLiveScanner(config){
     delete captured[worst];
     scanVersion++; lastReconstruction = null;
     resetStable(); paused = false;
-    rearmLeft = 0; // se re-pide la MISMA cara: no exigir girar el cubo
+    rearmLeft = 0; rearmDiff = 0; // se re-pide la MISMA cara: no exigir girar el cubo
     if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
     renderProgress();
     setStatus(`La cara ${worst + 1} salió con reflejo o daño (${worstN}/${rep.perFaceTotal[worst]} bloques). Muéstrala otra vez, inclinándola para que NO le dé la luz; se recaptura sola y se descifra solo.`);
@@ -579,25 +594,6 @@ export function createLiveScanner(config){
     });
     els.resetBtn.addEventListener('click', resetScan);
     els.actionBtn.addEventListener('click', runAction);
-    // Diagnóstico de CAMPO para fallos de DETECCIÓN (el de descifrado solo existe
-    // con 6 caras capturadas): guarda el cuadro crudo de muestreo (720×720, PNG
-    // sin pérdida) tal como lo ve detectTile. Con esa imagen se reproduce offline
-    // exactamente por qué una cara no se detecta (cubo físico, luz, encuadre).
-    if (config.diagnostic && els.resetBtn && els.resetBtn.parentNode){
-      const raw = document.createElement('button');
-      raw.className = 'btn btn-secondary btn-sm';
-      raw.id = 'liveRawFrameBtn';
-      raw.textContent = 'Guardar lo que ve la cámara';
-      raw.addEventListener('click', () => {
-        if (!running){ showError('La cámara no está activa.'); return; }
-        const a = document.createElement('a');
-        a.href = cleanCanvas.toDataURL('image/png');
-        a.download = `ciphercube-camara-${Date.now()}.png`;
-        a.click();
-        showToast('Guardada. Si una cara no se detecta, envía esta imagen como ARCHIVO (sin comprimir).');
-      });
-      els.resetBtn.parentNode.appendChild(raw);
-    }
     renderProgress();
   }
 

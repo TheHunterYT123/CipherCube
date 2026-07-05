@@ -163,6 +163,47 @@ await test('CUBO FÍSICO COMPLETO con margen desigual: las 6 caras capturan y el
   assert.equal(rec.payload[2], MAGIC[2]);
 });
 
+await test('el CUBO FÍSICO imperfecto detecta y DESCIFRA en los 3 tiers (mini/estándar/pro)', async () => {
+  // Punto del usuario: solo probó en Mini; ¿funciona con celdas más pequeñas? La
+  // detección/geometría es idéntica (el marco y las marcas miden lo mismo en los 3);
+  // solo cambia la densidad de datos. Se verifica un cubo físico completo por tier.
+  for (const tierKey of Object.keys(TIERS)){
+    const built = await buildPayload({ secretText: `secreto ${tierKey}`, realPass: 'frase tier', hiddenEnabled: false, tier: tierKey });
+    const indices = payloadToColorIndices(rsEncodePayloadToRaw(built.payload, built.grid, built.parity));
+    const canonByFace = {};
+    for (let f = 0; f < FACE_COUNT; f++){
+      const cells = faceSliceFromColorIndices(indices, built.grid, f);
+      const photo = makeCubePhoto(cells, built.grid, f, { margins: [0.02, 0.06, 0.04, 0.01], lumaScale: 0.78, rotDeg: f % 2 ? 2 : -2, seed: 30 + f });
+      const r = captureChain(photo);
+      assert.equal(r.det.ok, true, `${tierKey} cara ${f + 1} no detectó`);
+      assert.equal(r.id.ok, true, `${tierKey} cara ${f + 1}: identidad ilegible`);
+      canonByFace[r.id.faceIndex] = r.canon;
+    }
+    assert.equal(Object.keys(canonByFace).length, FACE_COUNT, `${tierKey}: colisión de identidades`);
+    const rec = decodeCanonicalFaces(canonByFace, TIERS);
+    assert.equal(rec.payload[0], MAGIC[0], `${tierKey} no reconstruye`);
+  }
+});
+
+await test('FALSOS POSITIVOS: escenas que NO son el cubo no se detectan', () => {
+  // Punto del usuario: "a veces detecta algo que ni siquiera es el cubo". El filtro
+  // de BANDA BLANCA (existe + contraste real contra el marco) rechaza escenas que
+  // por azar tienen 4 zonas oscuras donde caen los finders.
+  const S = SAMPLE;
+  const rndScene = seed => { const rg = makeRng(seed); const d = new Uint8ClampedArray(S * S * 4); for (let i = 0; i < S * S; i++){ d[i * 4] = rg() * 255; d[i * 4 + 1] = rg() * 255; d[i * 4 + 2] = rg() * 255; d[i * 4 + 3] = 255; } return d; };
+  for (let seed = 1; seed <= 6; seed++){
+    assert.equal(detectTile(rndScene(seed * 97), S, S, guide).ok, false, `ruido #${seed} dio falso positivo`);
+  }
+  // Adversarial: finders válidos (3 oscuros + BR claro) y marco oscuro, pero SIN
+  // banda blanca interior (todo oscuro dentro) → el filtro de banda debe rechazarlo.
+  const d = new Uint8ClampedArray(S * S * 4);
+  for (let i = 0; i < S * S; i++){ d[i * 4] = 25; d[i * 4 + 1] = 25; d[i * 4 + 2] = 28; d[i * 4 + 3] = 255; }
+  const gs = guide[1][0] - guide[0][0], m = guide[0][0];
+  const [bx, by] = FINDER_CENTERS[2];
+  for (let dy = -24; dy <= 24; dy++) for (let dx = -24; dx <= 24; dx++){ const x = (m + bx * gs + dx) | 0, y = (m + by * gs + dy) | 0; const i = (y * S + x) * 4; d[i] = 230; d[i + 1] = 230; d[i + 2] = 230; }
+  assert.equal(detectTile(d, S, S, guide).ok, false, 'escena sin banda blanca dio falso positivo');
+});
+
 /** Baldosa canónica pixel-perfect (lo que produce warpToCanonical con captura ideal). */
 function paintCanon(cells, grid, faceIndex, size = 600){
   const data = new Uint8ClampedArray(size * size * 4);

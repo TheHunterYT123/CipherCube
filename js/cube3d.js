@@ -319,6 +319,28 @@ export function detectTile(data, w, h, corners){
               if (!isDark(sample.avg(rx, ry, MARK))){ ok = false; break; }
             }
             if (!ok) continue;
+            // ANTI-FALSO-POSITIVO: una escena cualquiera (mano, mesa, sombras) puede
+            // tener por azar 4 zonas oscuras donde caen los finders/marco. Lo que un
+            // marcador SIEMPRE tiene y una escena aleatoria casi nunca es la BANDA
+            // BLANCA interior entre el marco y los datos. Se exige que sea CLARA y con
+            // CONTRASTE real contra el marco. Puntos de banda sin finders ni bits de
+            // identidad: medios de los lados izq/der y medio del lado inferior.
+            let bandLuma = 0;
+            for (const [bx, by] of [[F + B / 2, 0.5], [1 - F - B / 2, 0.5], [0.5, 1 - F - B / 2]]){
+              const [px, py] = at(bx, by); const [rx, ry] = rot(px, py);
+              bandLuma += luma(sample.avg(rx, ry, MARK));
+            }
+            bandLuma /= 3;
+            let frameLuma = 0;
+            for (const [fx, fy] of [[0.5, F / 2], [0.5, 1 - F / 2], [F / 2, 0.5], [1 - F / 2, 0.5]]){
+              const [px, py] = at(fx, fy); const [rx, ry] = rot(px, py);
+              frameLuma += luma(sample.avg(rx, ry, MARK));
+            }
+            frameLuma /= 4;
+            // Banda claramente por encima del marco (contraste) y de un mínimo absoluto
+            // moderado (una banda "oscura pero menos" no cuenta). Umbral holgado para
+            // no perder capturas con luz pobre (medido: banda ≈110 con luz 0.45).
+            if (bandLuma - frameLuma < 55 || bandLuma < 85) continue;
             let faceIndex = 0;
             for (let b = 0; b < 3; b++){
               const [px, py] = at(ID_BIT_X[b], ID_BIT_Y);

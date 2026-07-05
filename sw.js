@@ -3,7 +3,7 @@
    SERVICE WORKER — cache del app shell para uso offline.
    Sube CACHE_NAME al publicar cambios para invalidar cachés viejas.
    ========================================================= */
-const CACHE_NAME = 'ciphercube-v27'; // mantener en sincronía con el "escáner vNN" visible en index.html
+const CACHE_NAME = 'ciphercube-v28'; // mantener en sincronía con el "escáner vNN" visible en index.html
 const PRECACHE_URLS = [
   './',
   './index.html',
