@@ -322,25 +322,21 @@ export function detectTile(data, w, h, corners){
             // ANTI-FALSO-POSITIVO: una escena cualquiera (mano, mesa, sombras) puede
             // tener por azar 4 zonas oscuras donde caen los finders/marco. Lo que un
             // marcador SIEMPRE tiene y una escena aleatoria casi nunca es la BANDA
-            // BLANCA interior entre el marco y los datos. Se exige que sea CLARA y con
-            // CONTRASTE real contra el marco. Puntos de banda sin finders ni bits de
-            // identidad: medios de los lados izq/der y medio del lado inferior.
-            let bandLuma = 0;
-            for (const [bx, by] of [[F + B / 2, 0.5], [1 - F - B / 2, 0.5], [0.5, 1 - F - B / 2]]){
+            // BLANCA interior entre el marco y los datos. Chequeo RELATIVO (banda
+            // claramente más clara que el marco), nunca absoluto: un umbral absoluto
+            // rechazaba el cubo REAL con sombra de la mano o luz pobre (regresión
+            // reportada: "ya casi no detecta"). MEDIANA de 3 puntos de banda por si la
+            // cuantización del candidato (pasos de 4%) corre un punto al marco/datos.
+            // Puntos de banda sin finders ni bits: medios izq/der y medio inferior.
+            const bandL = [[F + B / 2, 0.5], [1 - F - B / 2, 0.5], [0.5, 1 - F - B / 2]].map(([bx, by]) => {
               const [px, py] = at(bx, by); const [rx, ry] = rot(px, py);
-              bandLuma += luma(sample.avg(rx, ry, MARK));
-            }
-            bandLuma /= 3;
-            let frameLuma = 0;
-            for (const [fx, fy] of [[0.5, F / 2], [0.5, 1 - F / 2], [F / 2, 0.5], [1 - F / 2, 0.5]]){
+              return luma(sample.avg(rx, ry, MARK));
+            }).sort((a, b) => a - b)[1];
+            const frameL = [[0.5, F / 2], [0.5, 1 - F / 2], [F / 2, 0.5], [1 - F / 2, 0.5]].map(([fx, fy]) => {
               const [px, py] = at(fx, fy); const [rx, ry] = rot(px, py);
-              frameLuma += luma(sample.avg(rx, ry, MARK));
-            }
-            frameLuma /= 4;
-            // Banda claramente por encima del marco (contraste) y de un mínimo absoluto
-            // moderado (una banda "oscura pero menos" no cuenta). Umbral holgado para
-            // no perder capturas con luz pobre (medido: banda ≈110 con luz 0.45).
-            if (bandLuma - frameLuma < 55 || bandLuma < 85) continue;
+              return luma(sample.avg(rx, ry, MARK));
+            }).sort((a, b) => a - b)[1];
+            if (bandL < frameL * 1.5 + 12) continue;
             let faceIndex = 0;
             for (let b = 0; b < 3; b++){
               const [px, py] = at(ID_BIT_X[b], ID_BIT_Y);
@@ -745,6 +741,24 @@ export function sampleFaceCellsRGB(canon, grid){ return sampleFaceCellsRGBWith(c
  * modos 'cw*' de decodeCanonicalFaces para escaneos desde pantalla con moiré. */
 export function sampleFaceCellsRGBWide(canon, grid, ox = 0, oy = 0){
   return sampleFaceCellsRGBWith(canon, grid, avgCanonRegion, { half: 0.30, ox, oy });
+}
+
+/** ¿Dos baldosas enderezadas son la MISMA cara física? Compara el CONTENIDO
+ * (RGB calibrado en una rejilla gruesa 12×12), no la etiqueta de identidad: como
+ * el descifrado ya no depende de las etiquetas, lo único que el escáner en vivo
+ * debe evitar es guardar la misma cara dos veces (o rechazar una cara NUEVA solo
+ * porque su etiqueta mal leída apunta a un lugar ocupado — el candado que dejaba
+ * al usuario atascado). Dos capturas de la misma cara difieren poco (~≤12 por
+ * canal: jitter de alineación); dos caras distintas son colores aleatorios
+ * independientes (~60+ por canal). Umbral en medio, holgado hacia abajo. */
+export function canonsLookSame(a, b){
+  const grid = 12;
+  const ra = sampleFaceCellsRGB(a, grid), rb = sampleFaceCellsRGB(b, grid);
+  let d = 0;
+  for (let i = 0; i < ra.length; i++){
+    d += Math.abs(ra[i][0] - rb[i][0]) + Math.abs(ra[i][1] - rb[i][1]) + Math.abs(ra[i][2] - rb[i][2]);
+  }
+  return d / (ra.length * 3) < 28;
 }
 
 /** Igual que sampleFaceCellsRGB pero con MEDIANA por celda (tolerante a reflejos).

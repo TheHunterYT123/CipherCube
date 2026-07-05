@@ -23,7 +23,7 @@ const cube = await import('../js/cube3d.js');
 const { PALETTE, TIERS, MAGIC, buildPayload, rsEncodePayloadToRaw, payloadToColorIndices, computeHomography, applyHomography } = crypto_;
 const {
   detectTile, refineTileCorners, warpToCanonical, readCanonicalFaceId,
-  decodeCanonicalFaces, faceSliceFromColorIndices, FACE_COUNT,
+  canonsLookSame, decodeCanonicalFaces, faceSliceFromColorIndices, FACE_COUNT,
 } = cube;
 
 let passed = 0, failed = 0;
@@ -202,6 +202,19 @@ await test('FALSOS POSITIVOS: escenas que NO son el cubo no se detectan', () => 
   const [bx, by] = FINDER_CENTERS[2];
   for (let dy = -24; dy <= 24; dy++) for (let dx = -24; dx <= 24; dx++){ const x = (m + bx * gs + dx) | 0, y = (m + by * gs + dy) | 0; const i = (y * S + x) * 4; d[i] = 230; d[i + 1] = 230; d[i + 2] = 230; }
   assert.equal(detectTile(d, S, S, guide).ok, false, 'escena sin banda blanca dio falso positivo');
+});
+
+await test('canonsLookSame: misma cara física con jitter = IGUAL; caras distintas = DISTINTAS', () => {
+  // El escáner en vivo compara CONTENIDO (no etiqueta) para no guardar duplicados
+  // ni atascar al usuario cuando una etiqueta mal leída ocupa el lugar de otra cara.
+  const a1 = captureChain(makeCubePhoto(someCells, grid, 2, { margins: [0.02, 0.06, 0.04, 0.01], lumaScale: 0.75, rotDeg: -2, seed: 11 }));
+  const a2 = captureChain(makeCubePhoto(someCells, grid, 2, { margins: [0.02, 0.06, 0.04, 0.01], lumaScale: 0.9, rotDeg: 3, seed: 77 }));
+  const rngB = makeRng(99);
+  const otherCells = Array.from({ length: grid * grid }, () => (rngB() * 8) | 0);
+  const b = captureChain(makeCubePhoto(otherCells, grid, 4, { margins: [0.02, 0.06, 0.04, 0.01], lumaScale: 0.8, rotDeg: 2, seed: 55 }));
+  assert.equal(a1.det.ok && a2.det.ok && b.det.ok, true, 'alguna captura falló');
+  assert.equal(canonsLookSame(a1.canon, a2.canon), true, 'misma cara no se reconoció');
+  assert.equal(canonsLookSame(a1.canon, b.canon), false, 'caras distintas se confundieron');
 });
 
 /** Baldosa canónica pixel-perfect (lo que produce warpToCanonical con captura ideal). */

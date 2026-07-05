@@ -16,12 +16,12 @@
 import {
   FACE_LABELS, FACE_ORDER, TIERS, tryDecryptPayload, parseDecodedPayload, dataUrlForFileEntry,
 } from './crypto.js';
-import { detectTile, warpToCanonical, refineTileCorners, readCanonicalFaceId, faceScanQuality, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
+import { detectTile, warpToCanonical, refineTileCorners, readCanonicalFaceId, faceScanQuality, canonsLookSame, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
 import { showToast, showError } from './ui.js';
 
 const SAMPLE_SIZE = 720;        // lado del lienzo cuadrado de muestreo (más px/celda en Pro)
 const GUIDE_INSET = 0.09;       // margen de la guía (coincide con el CSS .scan-frame)
-const STABLE_NEEDED = 5;        // detecciones estables antes de capturar (~350 ms: da tiempo a encuadrar)
+const STABLE_NEEDED = 3;        // detecciones estables antes de capturar (~210 ms; el re-armado ya evita el spam, no hace falta más freno)
 const DETECT_EVERY_MS = 70;     // periodicidad de detección (rápida: que "agarre" al instante)
 const STABLE_MAX_MISS = 5;      // cuadros sin detección tolerados sin reiniciar la cuenta (mal pulso)
 const ROTATE_PAUSE_MS = 2000;   // pausa con animación "gira el cubo"
@@ -182,15 +182,18 @@ export function createLiveScanner(config){
    * sitio; si no se ve el patrón, se conserva la cara que dio la detección. El
    * descifrado final reordena las caras por Reed-Solomon, así que una etiqueta
    * equivocada no es fatal. */
-  function finalizeCapture(canon, fallbackFace){
+  /** Guarda la baldosa en el hueco `slot`. `readId` es la identidad LEÍDA (puede
+   * diferir del hueco si la etiqueta se leyó mal y su lugar estaba ocupado): la
+   * usa el re-armado para reconocer que el usuario ya muestra OTRA cara. El
+   * descifrado no depende de la etiqueta (asignación por Reed-Solomon). */
+  function finalizeCapture(canon, slot, readId){
     setLock(false, 0);
     resetStable();
-    const idInfo = readCanonicalFaceId(canon);
-    const faceIndex = idInfo.ok ? idInfo.faceIndex : fallbackFace;
     // Re-armado: la siguiente captura espera perder la detección O ver otra cara.
-    rearmLeft = REARM_MISSES; rearmDiff = REARM_NEWFACE; lastCapturedId = faceIndex;
-    const isNew = !captured[faceIndex];
-    captured[faceIndex] = canon;
+    rearmLeft = REARM_MISSES; rearmDiff = REARM_NEWFACE;
+    lastCapturedId = (readId !== undefined) ? readId : slot;
+    const isNew = !captured[slot];
+    captured[slot] = canon;
     scanVersion++; lastReconstruction = null; // las caras cambiaron: invalida la cache
     flash();
     playCaptureAnimation();
@@ -354,16 +357,30 @@ export function createLiveScanner(config){
       setStatus('Confirmando la cara… mantén firme.');
       return;
     }
-    // No pisar una cara ya capturada desde el bucle automático (una identidad mal
-    // leída podía REEMPLAZAR una captura buena). "Capturar ahora" sí puede forzar.
-    if (captured[idInfo.faceIndex]){
+    // ¿Ya guardamos ESTA cara física? Se compara el CONTENIDO contra todas las
+    // capturadas, no la etiqueta: una etiqueta mal leída apuntando a un hueco
+    // ocupado dejaba al usuario ATASCADO ("dice que ya está la anterior" cuando
+    // mostraba la cara correcta). Duplicado real → avisar; cara NUEVA → entra
+    // siempre (en su etiqueta si está libre, o en el primer hueco libre — el
+    // descifrado reasigna por Reed-Solomon, la etiqueta no importa).
+    let isDup = false;
+    for (const k of Object.keys(captured)){
+      if (canonsLookSame(canon, captured[k])){ isDup = true; break; }
+    }
+    if (isDup){
       stableCount = Math.max(1, STABLE_NEEDED - 1);
       pendingCount = 1;
       setLock(false, 0);
-      setStatus(`La cara ${idInfo.faceIndex + 1} ya está capturada ✓ — gira el cubo a OTRA cara.`);
+      setStatus('Esa cara ya está capturada ✓ — muestra OTRA cara.');
       return;
     }
-    finalizeCapture(canon, det.faceIndex);
+    let slot = idInfo.faceIndex;
+    if (captured[slot]){
+      slot = -1;
+      for (let f = 0; f < FACE_COUNT; f++){ if (!captured[f]){ slot = f; break; } }
+      if (slot < 0) return; // sin huecos (no debería pasar: 6/6 corta antes)
+    }
+    finalizeCapture(canon, slot, idInfo.faceIndex);
   }
 
   async function start(){
@@ -506,7 +523,11 @@ export function createLiveScanner(config){
     rearmLeft = 0; rearmDiff = 0; // se re-pide la MISMA cara: no exigir girar el cubo
     if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
     renderProgress();
-    setStatus(`La cara ${worst + 1} salió con reflejo o daño (${worstN}/${rep.perFaceTotal[worst]} bloques). Muéstrala otra vez, inclinándola para que NO le dé la luz; se recaptura sola y se descifra solo.`);
+    // Ojo: `worst` es el HUECO, no necesariamente el número físico de la cara (las
+    // etiquetas pueden venir revueltas). El usuario no sabe cuál es: que muestre las
+    // caras una por una — las ya capturadas se reconocen por CONTENIDO y se rechazan,
+    // así que solo la que falta se recaptura.
+    setStatus(`Una cara salió con reflejo o daño (${worstN}/${rep.perFaceTotal[worst]} bloques). Muestra las caras una por una, inclinándolas para que no les dé la luz: solo la dañada se recaptura, y se descifra solo.`);
     return true;
   }
 
@@ -588,9 +609,13 @@ export function createLiveScanner(config){
       if (!running){ showError('La cámara no está activa.'); return; }
       const det = tryDetectFrame();
       if (!det.ok){ showToast('No veo una cara válida; acércala y céntrala.'); return; }
-      // Captura forzada del cuadro actual (escape para impacientes), sin compuerta.
+      // Captura forzada del cuadro actual (escape para impacientes), sin compuertas:
+      // guarda en la etiqueta leída (sobrescribiendo si hace falta).
       paused = false;
-      finalizeCapture(warpCurrentFrame(det), det.faceIndex);
+      const canon = warpCurrentFrame(det);
+      const idInfo = readCanonicalFaceId(canon);
+      const face = idInfo.ok ? idInfo.faceIndex : det.faceIndex;
+      finalizeCapture(canon, face, face);
     });
     els.resetBtn.addEventListener('click', resetScan);
     els.actionBtn.addEventListener('click', runAction);
