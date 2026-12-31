@@ -41,7 +41,7 @@ python -m http.server 8000
 ## Características
 
 ### 🔐 Crear
-- Texto o archivos adjuntos
+- Texto escrito (letras, símbolos y emojis), comprimido antes de cifrar
 - 3 tamaños: Mini (24×24), Estándar (40×40), Pro (60×60)
 - Volumen oculto (datos adicionales ocultos en la clave)
 - Exporta PNG o cubo 3D escaneable

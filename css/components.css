@@ -183,13 +183,6 @@ canvas.cube-canvas{display:block;width:100%;height:auto;border-radius:14px;margi
 .collapse-body{display:none;padding-top:6px;}
 .collapse-body.show{display:block;}
 
-/* ---- Adjuntar archivos: textarea + clip ---- */
-.textarea-wrap{position:relative;}
-.textarea-wrap textarea{padding-right:46px;}
-.clip-btn{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border-radius:9px;border:none;background:var(--color-surface-2);
-  display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--color-text-secondary);}
-.clip-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;}
-.clip-btn:active{transform:scale(0.94);}
 .capacity-badge{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--color-text-tertiary);margin-top:8px;margin-bottom:16px;}
 .capacity-badge.over{color:var(--color-danger);}
 

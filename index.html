@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>CipherCube</title>
-<meta name="description" content="Cifrado físico sin nube: convierte una contraseña, frase semilla o documento en un cubo de colores cifrado con AES-256-GCM, PBKDF2 y corrección Reed-Solomon.">
+<meta name="description" content="Cifrado físico sin nube: convierte una contraseña, frase semilla o nota privada en un cubo de colores cifrado con AES-256-GCM, PBKDF2 y corrección Reed-Solomon.">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -42,7 +42,7 @@
         <div class="h1">CipherCube</div>
       </div>
       <div class="tagline">Cifrado físico. Sin nube, sin servidores.</div>
-      <p class="lead">Convierte una contraseña, frase semilla o documento en un patrón de colores cifrado, pensado para vivir en un cubo físico — no en internet.</p>
+      <p class="lead">Convierte una contraseña, frase semilla o nota privada en un patrón de colores cifrado, pensado para vivir en un cubo físico — no en internet.</p>
       <div class="mini-preview"><canvas id="miniPreview" width="58" height="58"></canvas><input type="text" id="miniInput" placeholder="Escribe algo de prueba…" maxlength="60"></div>
 
       <div class="h2">Cómo funciona</div>
@@ -84,9 +84,9 @@
         <div id="crearFormFields">
           <label class="field-label">Capacidad</label>
           <div class="chip-row" id="tierOptions">
-            <div class="chip selected" data-tier="mini"><div class="cname">Mini</div><div class="ccap">1024 B</div></div>
-            <div class="chip" data-tier="estandar"><div class="cname">Estándar</div><div class="ccap">2880 B</div></div>
-            <div class="chip" data-tier="pro"><div class="cname pro-cname">Pro</div><div class="ccap">6464 B</div></div>
+            <div class="chip selected" data-tier="mini"><div class="cname">Mini</div><div class="ccap">972 B</div></div>
+            <div class="chip" data-tier="estandar"><div class="cname">Estándar</div><div class="ccap">2828 B</div></div>
+            <div class="chip" data-tier="pro"><div class="cname pro-cname">Pro</div><div class="ccap">6412 B</div></div>
           </div>
 
           <div class="lock-zone" id="highEccZone" style="display:none;">
@@ -98,16 +98,8 @@
 
           <div class="field">
             <label class="field-label">Tu secreto</label>
-            <div class="textarea-wrap">
-              <textarea id="secretText" placeholder="Contraseña, frase semilla, notas…"></textarea>
-              <button class="clip-btn" id="attachFilesBtn" type="button" title="Adjuntar archivos" aria-label="Adjuntar archivos">
-                <svg viewBox="0 0 24 24"><path d="M8 12.5 14 6.5a3.2 3.2 0 0 1 4.5 4.5l-7 7a4.8 4.8 0 0 1-6.8-6.8l6.6-6.6"/></svg>
-              </button>
-            </div>
+            <textarea id="secretText" placeholder="Contraseña, frase semilla, notas…"></textarea>
             <div class="capacity-badge" id="secretCounter"></div>
-            <input type="file" id="secretFilesInput" multiple style="display:none;">
-            <div class="hint" id="attachHint">Se cifran junto con tu secreto y restan espacio disponible.</div>
-            <div class="file-list" id="secretFilesList"></div>
           </div>
 
           <div class="field"><label class="field-label">Frase maestra</label><input type="text" id="realPass" placeholder="al menos 6 caracteres, varias palabras" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><div class="hint">No la guardamos en ningún lado. Si la olvidas, no hay recuperación — por diseño.</div></div>
@@ -201,7 +193,7 @@
         </div>
         <div class="field" style="margin-top:6px;"><label class="field-label">Tu frase</label><input type="text" id="liveDecodePass" placeholder="la frase maestra o la señuelo" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>
         <button class="btn btn-primary" id="liveDecodeBtn" disabled>Descifrar (faltan 6)</button>
-        <div class="footnote" style="text-align:center;opacity:.55;margin-top:6px;">escáner v31</div>
+        <div class="footnote" style="text-align:center;opacity:.55;margin-top:6px;">escáner v32</div>
         <div class="output-box hidden" id="liveDecodeOutput"><div class="reveal-box" id="liveDecodeReveal"></div></div>
       </div>
 
@@ -290,14 +282,14 @@
         <div class="price-row" data-plan="free">
           <div class="price-top"><div class="pname">Básico</div><div class="pval">Gratis</div></div>
           <div class="price-desc">Para empezar y para descifrar, siempre.</div>
-          <div class="price-feats"><div>Descifrar cualquier cubo, sin límite</div><div>Crear cubos simples</div><div>Sin volumen oculto</div><div>Capacidad Mini</div></div>
+          <div class="price-feats"><div>Descifrar cualquier cubo, sin límite</div><div>Crear cubos simples</div><div>Volumen oculto (señuelo + real)</div><div>Capacidad Mini</div></div>
           <button class="btn btn-sm plan-btn" data-plan="free">Plan actual</button>
         </div>
         <div class="price-row" data-plan="plus">
           <div class="price-top"><div class="pname">Plus <span class="badge">POPULAR</span></div><div class="pval"><span class="old-price">$24</span>$19 pago único</div></div>
           <div class="launch-note">Precio de lanzamiento</div>
-          <div class="price-desc">Negación plausible para lo que de verdad importa.</div>
-          <div class="price-feats"><div>Todo lo de Básico</div><div>Volumen oculto (señuelo + real)</div><div>Capacidad Estándar y Pro</div><div>Actualizaciones futuras incluidas</div></div>
+          <div class="price-desc">Más capacidad para lo que no cabe en un Mini.</div>
+          <div class="price-feats"><div>Todo lo de Básico</div><div>Capacidad Estándar y Pro</div><div>Actualizaciones futuras incluidas</div></div>
           <button class="btn btn-sm plan-btn" data-plan="plus">Obtener Plus</button>
         </div>
         <div class="price-row" data-plan="boveda">

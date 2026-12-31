@@ -10,11 +10,11 @@ export const PLAN_CATALOG = [
   {
     key: 'free', name: 'Básico', sort_order: 0,
     description: 'Cifrado AES-256 con cubos Mini. Gratis para siempre.',
-    features: ['mini_tier'],
+    features: ['mini_tier', 'hidden_volume'],
   },
   {
     key: 'plus', name: 'Plus', sort_order: 1,
-    description: 'Cubos Estándar y Pro, y volumen oculto.',
+    description: 'Cubos Estándar y Pro.',
     features: ['mini_tier', 'standard_tier', 'pro_tier', 'hidden_volume'],
   },
   {

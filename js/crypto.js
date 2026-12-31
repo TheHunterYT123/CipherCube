@@ -66,14 +66,52 @@ export async function deriveKeyV2Argon2id(passphrase, salt, context){
   });
   return crypto.subtle.importKey('raw', result.hash, 'AES-GCM', false, ['encrypt','decrypt']);
 }
+/* ---- Compresión del texto, DENTRO de lo cifrado ----
+   El bit alto de los 2 bytes de longitud indica "comprimido". La longitud real nunca
+   llega a 32768 (el nivel más grande ronda los 6 KB), así que los cubos anteriores
+   siempre lo tienen en 0 y se leen igual. La cabecera no cambia y desde fuera no se
+   puede saber si el contenido va comprimido. */
+const LEN_COMPRESSED = 0x8000;
+async function transformBytes(bytes, transform){
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(transform));
+  return new Uint8Array(await out.arrayBuffer());
+}
+/** Bytes que de verdad ocupará un texto en el cubo: comprimido solo si así pesa
+ * menos (y el navegador sabe comprimir); si no, UTF-8 tal cual. */
+export async function packText(text){
+  const plain = new TextEncoder().encode(text);
+  if (typeof CompressionStream === 'function'){
+    const small = await transformBytes(plain, new CompressionStream('deflate-raw'));
+    if (small.length < plain.length) return { bytes: small, compressed: true, textLength: plain.length };
+  }
+  return { bytes: plain, compressed: false, textLength: plain.length };
+}
+async function unpackText(padded){
+  const field = (padded[0]<<8)|padded[1];
+  const data = padded.slice(2, 2 + (field & ~LEN_COMPRESSED));
+  if (!(field & LEN_COMPRESSED)) return new TextDecoder().decode(data);
+  if (typeof DecompressionStream !== 'function'){
+    throw new Error('La frase es correcta, pero este navegador no puede descomprimir el contenido. Actualízalo o usa otro.');
+  }
+  return new TextDecoder().decode(await transformBytes(data, new DecompressionStream('deflate-raw')));
+}
+function slotLenFor(usableCapacity, hiddenEnabled){
+  const half = slotPlaintextLenForCapacity(usableCapacity);
+  return hiddenEnabled ? half : usableCapacity - HEADER_SIZE - 12 - 2 - 16;
+}
+/** Máximo de bytes (ya empaquetados) que admite un secreto. Sin volumen oculto el
+ * secreto ocupa todo el cubo; con él, hay dos ranuras de la mitad. */
+export function maxSecretBytes(grid, parity = RS_PARITY, hiddenEnabled = false){
+  return slotLenFor(effectiveCapacityForGrid(grid, parity).usable, hiddenEnabled) - 2;
+}
 /** Cifra un slot de tamaño fijo con una clave AES-GCM ya derivada (por
  * cualquier KDF). */
 async function encryptFixedSlotWithKey(plaintextStr, key, fixedLen){
-  const enc = new TextEncoder();
-  const rawBytes = enc.encode(plaintextStr);
+  const { bytes: rawBytes, compressed } = await packText(plaintextStr);
   if (rawBytes.length > fixedLen - 2) throw new Error(`Secreto demasiado grande para esta capacidad (máx ${fixedLen-2} bytes, usado ${rawBytes.length}).`);
   const padded = new Uint8Array(fixedLen);
-  padded[0]=(rawBytes.length>>8)&0xff; padded[1]=rawBytes.length&0xff;
+  const lenField = rawBytes.length | (compressed ? LEN_COMPRESSED : 0);
+  padded[0]=(lenField>>8)&0xff; padded[1]=lenField&0xff;
   padded.set(rawBytes,2);
   if (fixedLen-2-rawBytes.length>0) padded.set(randomBytes(fixedLen-2-rawBytes.length), 2+rawBytes.length);
   const iv = randomBytes(12);
@@ -82,9 +120,7 @@ async function encryptFixedSlotWithKey(plaintextStr, key, fixedLen){
 }
 async function decryptFixedSlotWithKey(iv, ciphertext, key){
   const plainBuf = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ciphertext);
-  const padded = new Uint8Array(plainBuf);
-  const len = (padded[0]<<8)|padded[1];
-  return new TextDecoder().decode(padded.slice(2,2+len));
+  return new Uint8Array(plainBuf); // desempaquetar va aparte: no depende de la frase
 }
 export async function hmacOffset(passphrase, salt, rangeSize){
   const enc = new TextEncoder();
@@ -97,7 +133,7 @@ export async function buildPayload(opts){
   if (!tierInfo) throw new Error('Nivel de capacidad inválido.');
   const parity = (opts.tier === 'pro' && opts.highEcc) ? RS_PARITY_HIGH : RS_PARITY;
   const usableCapacity = effectiveCapacityForGrid(tierInfo.grid, parity).usable;
-  const slotLen = slotPlaintextLenForCapacity(usableCapacity);
+  const slotLen = slotLenFor(usableCapacity, opts.hiddenEnabled);
   const salt = randomBytes(16);
   const payload = new Uint8Array(usableCapacity);
   payload.set(randomBytes(usableCapacity), 0);
@@ -195,16 +231,16 @@ export async function tryDecryptPayloadExact(payload, passphrase){
   const usableCapacity = payload.length;
   const usable = usableCapacity - HEADER_SIZE;
   const perSlotTotal = Math.floor(usable/2);
+  let found = null;
   try{
     const off = HEADER_SIZE;
     const iv = payload.slice(off, off+12);
     const len = (payload[off+12]<<8)|payload[off+13];
     const ciphertext = payload.slice(off+14, off+14+len);
     const key = await deriveFn(passphrase, salt, hiddenEnabled?'decoy':'real');
-    const text = await decryptFixedSlotWithKey(iv, ciphertext, key);
-    return { text, slot: hiddenEnabled?'decoy':'unico', kdf };
+    found = { padded: await decryptFixedSlotWithKey(iv, ciphertext, key), slot: hiddenEnabled?'decoy':'unico' };
   } catch(_){}
-  if (hiddenEnabled){
+  if (!found && hiddenEnabled){
     try{
       const hiddenRegionStart = HEADER_SIZE + perSlotTotal;
       const hiddenRegionSize = usableCapacity - hiddenRegionStart;
@@ -216,10 +252,10 @@ export async function tryDecryptPayloadExact(payload, passphrase){
       const len = (payload[off+12]<<8)|payload[off+13];
       const ciphertext = payload.slice(off+14, off+14+len);
       const key = await deriveFn(passphrase, salt, 'real');
-      const text = await decryptFixedSlotWithKey(iv, ciphertext, key);
-      return { text, slot:'oculto', kdf };
+      found = { padded: await decryptFixedSlotWithKey(iv, ciphertext, key), slot:'oculto' };
     } catch(_){}
   }
+  if (found) return { text: await unpackText(found.padded), slot: found.slot, kdf };
   const err = new Error('Frase incorrecta, o el cubo está dañado más allá de lo recuperable.');
   err.code = 'bad-phrase';
   throw err;

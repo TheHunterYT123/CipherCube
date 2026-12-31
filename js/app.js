@@ -6,9 +6,9 @@
    ========================================================= */
 import {
   TIERS, MAGIC, SHARE_GRID, SHAMIR_MAGIC, PALETTE, FACE_LABELS, FACE_ORDER,
-  effectiveCapacityForGrid, slotPlaintextLenForCapacity, capacityBytesForGrid,
+  capacityBytesForGrid, packText, maxSecretBytes,
   buildPayload, rsEncodePayloadToRaw, payloadToColorIndices, drawCubeNet,
-  composeSecretPayload, splitSecret, shareToPayload, RS_PARITY_HIGH,
+  splitSecret, shareToPayload, RS_PARITY_HIGH,
 } from './crypto.js';
 import { planAllows, planLabel, PLAN_REQUIREMENT_LABEL } from './plans.js';
 import { appState, addCubeToHistory, resetHistory } from './storage.js';
@@ -105,103 +105,41 @@ function initTierChips(){
   syncHighEccVisibility();
 }
 
-/* ---- Crear > Cubo: archivos adjuntos + contador de capacidad ---- */
-let attachedSecretFiles = [];
+/* ---- Crear > Cubo: contador de capacidad ---- */
 function currentParity(){ return (selectedTier === 'pro' && highEccEnabled) ? RS_PARITY_HIGH : undefined; }
+function hiddenChecked(){ return document.getElementById('hiddenToggle').checked; }
 function maxSecretBytesForSelectedTier(){
-  const usable = effectiveCapacityForGrid(TIERS[selectedTier].grid, currentParity()).usable;
-  return slotPlaintextLenForCapacity(usable) - 2;
+  return maxSecretBytes(TIERS[selectedTier].grid, currentParity(), hiddenChecked());
 }
-function updateSecretCounter(){
+/** La cifra bajo cada capacidad depende de si hay volumen oculto. */
+function updateTierCapacities(){
+  document.querySelectorAll('#tierOptions .chip').forEach(chip => {
+    const tier = chip.dataset.tier;
+    const parity = tier === 'pro' && highEccEnabled ? RS_PARITY_HIGH : undefined;
+    chip.querySelector('.ccap').textContent = `${maxSecretBytes(TIERS[tier].grid, parity, hiddenChecked())} B`;
+  });
+}
+let counterRun = 0;
+async function updateSecretCounter(){
+  const run = ++counterRun;
   const counterEl = document.getElementById('secretCounter');
-  const attachHint = document.getElementById('attachHint');
-  try{
-    const usable = effectiveCapacityForGrid(TIERS[selectedTier].grid, currentParity()).usable;
-    const slotLen = slotPlaintextLenForCapacity(usable);
-    const packed = composeSecretPayload(document.getElementById('secretText').value, attachedSecretFiles);
-    const used = new TextEncoder().encode(packed).length;
-    const max = slotLen-2;
-    counterEl.textContent = `${used} / ${max} bytes`;
-    counterEl.classList.toggle('over', used > max);
-    if (attachHint) attachHint.textContent = attachedSecretFiles.length
-      ? `${attachedSecretFiles.length} archivo(s) adjunto(s) · cifrados junto con tu secreto.`
-      : 'Se cifran junto con tu secreto y restan espacio disponible.';
-  } catch(e){
-    counterEl.textContent = 'Capacidad insuficiente para este tier con volumen oculto.';
-  }
-}
-function fileToBase64(file){
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
-    reader.readAsDataURL(file);
-  });
-}
-function renderAttachedFiles(){
-  const list = document.getElementById('secretFilesList');
-  list.innerHTML = '';
-  attachedSecretFiles.forEach((file, index) => {
-    const row = document.createElement('div');
-    row.className = 'file-item';
-    const sizeKb = Math.max(1, Math.round(file.size/1024));
-    row.innerHTML = `<span>${file.name} · ${sizeKb} KB</span>`;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = 'Quitar';
-    remove.addEventListener('click', () => {
-      attachedSecretFiles.splice(index, 1);
-      renderAttachedFiles();
-      updateSecretCounter();
-    });
-    row.appendChild(remove);
-    list.appendChild(row);
-  });
-}
-function initFileAttach(){
-  document.getElementById('attachFilesBtn').addEventListener('click', () => document.getElementById('secretFilesInput').click());
-  document.getElementById('secretFilesInput').addEventListener('change', async e => {
-    for (const file of e.target.files){
-      const data = await fileToBase64(file);
-      const candidate = [...attachedSecretFiles, { name:file.name, type:file.type, size:file.size, data }];
-      const candidatePayload = composeSecretPayload(document.getElementById('secretText').value, candidate);
-      if (new TextEncoder().encode(candidatePayload).length > maxSecretBytesForSelectedTier()){
-        showError(`"${file.name}" excede la capacidad actual del cubo. Prueba una capacidad mayor o quita otros archivos.`);
-        continue;
-      }
-      attachedSecretFiles.push({ name:file.name, type:file.type, size:file.size, data });
-    }
-    e.target.value = '';
-    renderAttachedFiles();
-    updateSecretCounter();
-  });
-  document.getElementById('secretText').addEventListener('input', updateSecretCounter);
+  updateTierCapacities();
+  const packed = await packText(document.getElementById('secretText').value);
+  if (run !== counterRun) return; // ya se escribió algo más nuevo
+  const max = maxSecretBytesForSelectedTier();
+  counterEl.textContent = `${packed.bytes.length} / ${max} bytes` +
+    (packed.compressed ? ` · comprimido de ${packed.textLength}` : '');
+  counterEl.classList.toggle('over', packed.bytes.length > max);
 }
 
 /* ---- Crear > Cubo: volumen oculto ---- */
-function initHiddenLock(){
-  armLockZone(document.getElementById('hiddenZone'), {
-    isLocked: () => !planAllows('hidden_volume'),
-    requirementLabel: PLAN_REQUIREMENT_LABEL.hidden_volume,
-    onUpgrade: () => showScreen('tienda'),
-  });
-}
-/** Si el plan baja y el volumen oculto quedó marcado de antes, lo desactiva
- * para que la UI no muestre algo que ya no se va a aplicar al generar. */
-function syncHiddenToggleWithPlan(){
-  const hiddenToggle = document.getElementById('hiddenToggle');
-  if (!planAllows('hidden_volume') && hiddenToggle.checked){
-    hiddenToggle.checked = false;
-    document.getElementById('hiddenFields').classList.remove('show');
-    updateSecretCounter();
-  }
-}
 function initHiddenToggle(){
   const hiddenToggle = document.getElementById('hiddenToggle');
   hiddenToggle.addEventListener('change', () => {
     document.getElementById('hiddenFields').classList.toggle('show', hiddenToggle.checked);
     updateSecretCounter();
   });
+  document.getElementById('secretText').addEventListener('input', updateSecretCounter);
 }
 
 /* ---- Crear > Cubo: generar + vista de resultado ---- */
@@ -223,8 +161,6 @@ function resetCreateForm(){
   highEccEnabled = false;
   const highEccToggleEl = document.getElementById('highEccToggle');
   if (highEccToggleEl) highEccToggleEl.checked = false;
-  attachedSecretFiles = [];
-  renderAttachedFiles();
   updateSecretCounter();
   document.getElementById('crearFormFields').style.display = 'block';
   document.getElementById('resultView').classList.add('hidden');
@@ -241,26 +177,21 @@ function showResultAfterGenerate(data){
 function initGenerate(){
   document.getElementById('generateBtn').addEventListener('click', async () => {
     const btn = document.getElementById('generateBtn');
-    const typedSecretText = document.getElementById('secretText').value;
-    const secretText = composeSecretPayload(typedSecretText, attachedSecretFiles);
+    const secretText = document.getElementById('secretText').value;
     const realPass = document.getElementById('realPass').value;
-    const hiddenToggle = document.getElementById('hiddenToggle');
-    const hiddenEnabled = hiddenToggle.checked && planAllows('hidden_volume');
+    const hiddenEnabled = hiddenChecked();
     const decoyPass = document.getElementById('decoyPass').value;
     const decoyText = document.getElementById('decoyText').value;
-    if (!typedSecretText.trim() && attachedSecretFiles.length===0) { showError('Escribe un secreto o adjunta al menos un archivo.'); return; }
-    // Validación de capacidad clara ANTES de cifrar: cubre texto + archivos juntos,
-    // y casos en que se cambió de tier después de adjuntar (p. ej. bajar a Mini).
-    const usedBytes = new TextEncoder().encode(secretText).length;
+    if (!secretText.trim()) { showError('Escribe un secreto.'); return; }
+    // Validación de capacidad clara ANTES de cifrar (también si se cambió de nivel
+    // o se activó el volumen oculto después de escribir).
+    const usedBytes = (await packText(secretText)).bytes.length;
     const maxBytes = maxSecretBytesForSelectedTier();
     if (usedBytes > maxBytes){
-      const overKb = ((usedBytes - maxBytes) / 1024).toFixed(1);
       const biggerTier = selectedTier === 'mini' ? 'Estándar o Pro' : (selectedTier === 'estandar' ? 'Pro' : null);
       showError(
-        `El contenido pesa ${usedBytes} de ${maxBytes} bytes disponibles en ${TIERS[selectedTier].label} ` +
-        `(te sobran ~${overKb} KB). ` +
-        (biggerTier ? `Sube a capacidad ${biggerTier}, ` : '') +
-        `acorta el texto o quita algún archivo.`
+        `Tu texto ocupa ${usedBytes} de ${maxBytes} bytes disponibles en ${TIERS[selectedTier].label}. ` +
+        (biggerTier ? `Sube a capacidad ${biggerTier} o acorta el texto.` : 'Acorta el texto.')
       );
       return;
     }
@@ -677,9 +608,7 @@ function initApp(){
 
   safe('initCrearSegmented', initCrearSegmented);
   safe('initTierChips', initTierChips);
-  safe('initFileAttach', initFileAttach);
   safe('initHiddenToggle', initHiddenToggle);
-  safe('initHiddenLock', initHiddenLock);
   safe('initBovedaLock', initBovedaLock);
   safe('initGenerate', initGenerate);
   safe('initResultView', initResultView);
@@ -694,7 +623,7 @@ function initApp(){
   safe('initAuthUI', initAuthUI);
   // Cuando cambia la sesión/plan (login, logout, compra), refresca toda la UI dependiente.
   safe('setOnAuthChange', () => setOnAuthChange(() => {
-    refreshPlanButtons(); refreshTierLocks(); syncHiddenToggleWithPlan();
+    refreshPlanButtons(); refreshTierLocks();
     updateSecretCounter(); renderPerfil();
   }));
   safe('initAuth', initAuth); // restaura sesión y procesa retorno de pago (async, no bloquea)
