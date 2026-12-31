@@ -322,8 +322,8 @@ function openPrintSheet(colorIndices, grid, opts){
     <li><b>Imprime a tamaño real (100%).</b> En el diálogo de impresión elige escala <b>100%</b> y desactiva “Ajustar a la página”. Cada cara debe medir <b>${faceMm}×${faceMm} mm</b> (mídela con regla para confirmar).</li>
     <li>Usa <b>papel mate</b> si puedes: el brillo crea reflejos que dificultan el escaneo.</li>
     <li><b>Recorta</b> cada cara por su línea punteada.</li>
-    <li><b>Pega</b> cada cara en una cara distinta de un cubo de <b>${faceMm} mm</b> (5 cm). Sirve un cubo de cartón/madera o un Rubik estándar (~5,7 cm). No importa el orden: cada cara se identifica sola al escanear.</li>
-    <li><b>Escanea</b> con la cámara: acerca cada cara dentro del recuadro y se captura sola. Repite las 6.</li>
+    <li><b>Pega</b> cada cara en tu CipherCube. No importa el orden, aunque puedes hacerlo coincidir con las caras del CipherCube: en el borde de cada cara hay un simbolito del 1 al 6, como en un dado.</li>
+    <li><b>Escanea</b> en la app CipherCube: pon cada cara dentro del recuadro de la cámara y se captura sola. Repite las 6.</li>
   </ol>
   <div class="grid">${cells}</div>
   <p class="note">Consejo: con buena luz y la cámara enfocada, el escaneo es casi instantáneo. Si una cara cuesta, manténla firme un segundo dentro de la guía.</p>
