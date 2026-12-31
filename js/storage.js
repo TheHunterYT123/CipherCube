@@ -1,7 +1,8 @@
 'use strict';
 /* =========================================================
    STORAGE — estado compartido de la app + persistencia local.
-   Solo se guarda metadata (tema, historial de tier/fecha/oculto).
+   Solo se guarda metadata (tema, historial de tier/fecha).
+   Nunca se anota si un cubo tiene volumen oculto: el teléfono lo delataría.
    Nunca se guarda la frase maestra ni el contenido del secreto.
    ========================================================= */
 const THEME_KEY = 'ciphercube-theme';
@@ -25,13 +26,16 @@ export function loadHistory(){
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(item => ({ ...item, ts: new Date(item.ts) }));
+    const cubes = parsed.map(item => ({ tier: item.tier, ts: new Date(item.ts) }));
+    // Borra del teléfono la marca "oculto" que guardaban versiones anteriores.
+    if (parsed.some(item => 'hidden' in item)) saveHistory(cubes);
+    return cubes;
   } catch(_){
     return [];
   }
 }
 export function saveHistory(myCubes){
-  const serializable = myCubes.map(c => ({ tier: c.tier, hidden: c.hidden, ts: c.ts.toISOString() }));
+  const serializable = myCubes.map(c => ({ tier: c.tier, ts: c.ts.toISOString() }));
   localStorage.setItem(HISTORY_KEY, JSON.stringify(serializable));
 }
 export function clearHistory(){

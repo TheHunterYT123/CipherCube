@@ -18,7 +18,8 @@ export const RS_K = 32, RS_PARITY = 8, RS_N = 40;
 export const RS_PARITY_HIGH = 16;
 
 /* ---- Versión de KDF, empacada en bits libres del byte de flags (offset 3) ----
-   Bit 0 = volumen oculto (igual que siempre). Bit 1 = KDF usado para las claves AES.
+   Bit 0 = volumen oculto, SOLO en cubos antiguos: va en claro y delataba el volumen,
+   así que los cubos nuevos lo dejan siempre en 0 (la lectura prueba las dos ranuras). Bit 1 = KDF usado para las claves AES.
    Los cubos generados antes de este cambio siempre tienen el bit 1 en 0, así que
    se siguen leyendo como PBKDF2 automáticamente: el formato y HEADER_SIZE no cambian. */
 const FLAG_HIDDEN = 0x01;
@@ -95,9 +96,12 @@ async function unpackText(padded){
   }
   return new TextDecoder().decode(await transformBytes(data, new DecompressionStream('deflate-raw')));
 }
+/* Negación plausible: un cubo con volumen oculto debe verse igual que uno sin él.
+   Por eso todo secreto que quepa en media capacidad usa una ranura de ese tamaño,
+   haya o no volumen oculto. Solo uno más grande ocupa el cubo entero. */
+function fullSlotLen(usableCapacity){ return usableCapacity - HEADER_SIZE - 12 - 2 - 16; }
 function slotLenFor(usableCapacity, hiddenEnabled){
-  const half = slotPlaintextLenForCapacity(usableCapacity);
-  return hiddenEnabled ? half : usableCapacity - HEADER_SIZE - 12 - 2 - 16;
+  return hiddenEnabled ? slotPlaintextLenForCapacity(usableCapacity) : fullSlotLen(usableCapacity);
 }
 /** Máximo de bytes (ya empaquetados) que admite un secreto. Sin volumen oculto el
  * secreto ocupa todo el cubo; con él, hay dos ranuras de la mitad. */
@@ -122,24 +126,20 @@ async function decryptFixedSlotWithKey(iv, ciphertext, key){
   const plainBuf = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ciphertext);
   return new Uint8Array(plainBuf); // desempaquetar va aparte: no depende de la frase
 }
-export async function hmacOffset(passphrase, salt, rangeSize){
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(passphrase), {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', keyMaterial, salt);
-  return new DataView(sig).getUint32(0,false) % rangeSize;
-}
 export async function buildPayload(opts){
   const tierInfo = TIERS[opts.tier];
   if (!tierInfo) throw new Error('Nivel de capacidad inválido.');
   const parity = (opts.tier === 'pro' && opts.highEcc) ? RS_PARITY_HIGH : RS_PARITY;
   const usableCapacity = effectiveCapacityForGrid(tierInfo.grid, parity).usable;
-  const slotLen = slotLenFor(usableCapacity, opts.hiddenEnabled);
+  const halfLen = slotPlaintextLenForCapacity(usableCapacity);
+  const fitsHalf = opts.hiddenEnabled || (await packText(opts.secretText)).bytes.length <= halfLen - 2;
+  const slotLen = fitsHalf ? halfLen : fullSlotLen(usableCapacity);
   const salt = randomBytes(16);
   const payload = new Uint8Array(usableCapacity);
   payload.set(randomBytes(usableCapacity), 0);
   payload.set(MAGIC, 0);
   const useArgon2 = isArgon2Available();
-  payload[3] = (opts.hiddenEnabled ? FLAG_HIDDEN : 0) | (useArgon2 ? FLAG_KDF_ARGON2ID : 0);
+  payload[3] = useArgon2 ? FLAG_KDF_ARGON2ID : 0;
   payload.set(salt, 4);
   const usable = usableCapacity - HEADER_SIZE;
   const perSlotTotal = Math.floor(usable/2);
@@ -147,10 +147,9 @@ export async function buildPayload(opts){
   let decoyPlaintext, decoyPass;
   if (opts.hiddenEnabled){ decoyPlaintext = opts.decoyText || '(sin contenido señuelo)'; decoyPass = opts.decoyPass; }
   else { decoyPlaintext = opts.secretText; decoyPass = opts.realPass; }
-  const decoyContext = opts.hiddenEnabled ? 'decoy' : 'real';
   const decoyKey = useArgon2
-    ? await deriveKeyV2Argon2id(decoyPass, salt, decoyContext)
-    : await deriveKey(decoyPass, salt, decoyContext);
+    ? await deriveKeyV2Argon2id(decoyPass, salt, 'real')
+    : await deriveKey(decoyPass, salt, 'real');
   const decoyEnc = await encryptFixedSlotWithKey(decoyPlaintext, decoyKey, slotLen);
   payload.set(decoyEnc.iv, decoyOffset);
   payload[decoyOffset+12]=(decoyEnc.ciphertext.length>>8)&0xff;
@@ -158,11 +157,7 @@ export async function buildPayload(opts){
   payload.set(decoyEnc.ciphertext, decoyOffset+14);
   if (opts.hiddenEnabled){
     const hiddenRegionStart = HEADER_SIZE + perSlotTotal;
-    const hiddenRegionSize = usableCapacity - hiddenRegionStart;
-    const hiddenSlotTotal = 12+2+(slotLen+16);
-    const maxOffsetWithinRegion = Math.max(1, hiddenRegionSize - hiddenSlotTotal);
-    const rel = await hmacOffset(opts.realPass, salt, maxOffsetWithinRegion);
-    const hiddenOffset = hiddenRegionStart + rel;
+    const hiddenOffset = hiddenRegionStart; // la segunda mitad entera: no queda holgura
     const hiddenKey = useArgon2
       ? await deriveKeyV2Argon2id(opts.realPass, salt, 'real')
       : await deriveKey(opts.realPass, salt, 'real');
@@ -231,29 +226,24 @@ export async function tryDecryptPayloadExact(payload, passphrase){
   const usableCapacity = payload.length;
   const usable = usableCapacity - HEADER_SIZE;
   const perSlotTotal = Math.floor(usable/2);
-  let found = null;
-  try{
-    const off = HEADER_SIZE;
-    const iv = payload.slice(off, off+12);
-    const len = (payload[off+12]<<8)|payload[off+13];
-    const ciphertext = payload.slice(off+14, off+14+len);
-    const key = await deriveFn(passphrase, salt, hiddenEnabled?'decoy':'real');
-    found = { padded: await decryptFixedSlotWithKey(iv, ciphertext, key), slot: hiddenEnabled?'decoy':'unico' };
-  } catch(_){}
-  if (!found && hiddenEnabled){
+  // Se prueban las dos ranuras SIEMPRE: la cabecera de los cubos nuevos no dice si
+  // hay volumen oculto. Solo los antiguos (bit puesto) usan la clave 'decoy'.
+  const keys = {};
+  const open = async (off, context) => {
     try{
-      const hiddenRegionStart = HEADER_SIZE + perSlotTotal;
-      const hiddenRegionSize = usableCapacity - hiddenRegionStart;
-      const hiddenSlotTotal = 12+2+((perSlotTotal-12-2-16)+16);
-      const maxOffsetWithinRegion = Math.max(1, hiddenRegionSize - hiddenSlotTotal);
-      const rel = await hmacOffset(passphrase, salt, maxOffsetWithinRegion);
-      const off = hiddenRegionStart + rel;
       const iv = payload.slice(off, off+12);
       const len = (payload[off+12]<<8)|payload[off+13];
       const ciphertext = payload.slice(off+14, off+14+len);
-      const key = await deriveFn(passphrase, salt, 'real');
-      found = { padded: await decryptFixedSlotWithKey(iv, ciphertext, key), slot:'oculto' };
-    } catch(_){}
+      const key = await (keys[context] || (keys[context] = deriveFn(passphrase, salt, context)));
+      return await decryptFixedSlotWithKey(iv, ciphertext, key);
+    } catch(_){ return null; }
+  };
+  let found = null;
+  const first = await open(HEADER_SIZE, hiddenEnabled ? 'decoy' : 'real');
+  if (first) found = { padded: first, slot: hiddenEnabled ? 'decoy' : 'unico' };
+  else {
+    const second = await open(HEADER_SIZE + perSlotTotal, 'real');
+    if (second) found = { padded: second, slot: 'oculto' };
   }
   if (found) return { text: await unpackText(found.padded), slot: found.slot, kdf };
   const err = new Error('Frase incorrecta, o el cubo está dañado más allá de lo recuperable.');

@@ -104,20 +104,20 @@ await test('round-trip v2 (Argon2id): generar y descifrar con la frase correcta'
   assert.equal(result.kdf, 'argon2id');
 });
 
-await test('round-trip v2 con volumen oculto: real y señuelo descifran correctamente, ambos bits coexisten', async () => {
+await test('round-trip v2 con volumen oculto: real y señuelo descifran correctamente, sin delatarlo en la cabecera', async () => {
   const built = await crypto_.buildPayload({
     secretText: 'secreto-oculto-v2', realPass: 'frase-real-789',
     hiddenEnabled: true, decoyPass: 'frase-senuelo-789', decoyText: 'contenido señuelo v2',
     tier: 'estandar',
   });
-  assert.equal(built.payload[3], 0x03); // hidden(0x01) | argon2id(0x02)
+  assert.equal(built.payload[3], 0x02); // solo argon2id: el bit de volumen oculto ya no se escribe
   const real = await crypto_.tryDecryptPayload(built.payload, 'frase-real-789');
   assert.equal(real.text, 'secreto-oculto-v2');
   assert.equal(real.slot, 'oculto');
   assert.equal(real.kdf, 'argon2id');
   const decoy = await crypto_.tryDecryptPayload(built.payload, 'frase-senuelo-789');
   assert.equal(decoy.text, 'contenido señuelo v2');
-  assert.equal(decoy.slot, 'decoy');
+  assert.equal(decoy.slot, 'unico'); // la señuelo no se distingue de un cubo normal
 });
 
 await test('v2 con frase incorrecta: error genérico de frase, no el error de "Argon2 no disponible"', async () => {

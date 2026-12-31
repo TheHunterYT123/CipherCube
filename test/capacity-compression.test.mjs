@@ -51,12 +51,21 @@ await test('con volumen oculto: cada ranura comprime por separado y ambas abren'
   const { result, payload } = await roundTrip(real, { hiddenEnabled: true, decoyPass: DECOY, decoyText: decoy });
   assert.deepEqual([result.slot, result.text], ['oculto', real]);
   const d = await c.tryDecryptPayload(payload, DECOY);
-  assert.deepEqual([d.slot, d.text], ['decoy', decoy]);
+  assert.deepEqual([d.slot, d.text], ['unico', decoy]); // la señuelo se ve como un cubo normal
 });
 
 await test('la cabecera no cambia: mismos bits de flags que antes', async () => {
   const { built } = await roundTrip('a'.repeat(900));
   assert.equal(built.payload[3], 0);
+});
+
+await test('con y sin volumen oculto el cubo se ve igual: misma cabecera y mismos tamaños', async () => {
+  const visible = p => [p[3], (p[32]<<8)|p[33]]; // flags y longitud del primer bloque
+  const plain = await roundTrip('nota corta');
+  const hidden = await roundTrip('secreto', { hiddenEnabled: true, decoyPass: DECOY, decoyText: 'nota corta' });
+  assert.deepEqual(visible(hidden.payload), visible(plain.payload));
+  assert.deepEqual(visible(plain.payload), [0, 488]);
+  await assert.rejects(c.tryDecryptPayload(plain.payload, 'otra-frase-000'), /Frase incorrecta/);
 });
 
 await test('cubos generados con el formato anterior se siguen abriendo', async () => {

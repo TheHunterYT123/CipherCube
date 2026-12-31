@@ -208,7 +208,7 @@ function initGenerate(){
       drawCubeNet(canvas, indices, built.grid);
       const checksum = await sha256Hex(rawBytes);
       showResultAfterGenerate({ canvas, built, tier: selectedTier, hiddenEnabled, realPass, checksum, indices, grid: built.grid });
-      addCubeToHistory({ tier: TIERS[selectedTier].label, hidden: hiddenEnabled, ts: new Date() });
+      addCubeToHistory({ tier: TIERS[selectedTier].label, ts: new Date() });
     } catch(e){ showError(e.message); }
     finally { btn.disabled=false; btn.textContent='Generar cubo cifrado'; }
   });
@@ -427,7 +427,7 @@ function renderPerfil(){
   cubesList.innerHTML = appState.myCubes.length ? '' : '<div class="hint">Aún no has creado ningún cubo.</div>';
   appState.myCubes.slice().reverse().forEach(c => {
     const item = document.createElement('div'); item.className='mycube-item';
-    item.innerHTML = `<div><div class="mt">Cubo ${c.tier}${c.hidden?' · oculto':''}</div></div><div class="mts">${c.ts.toLocaleTimeString()}</div>`;
+    item.innerHTML = `<div><div class="mt">Cubo ${c.tier}</div></div><div class="mts">${c.ts.toLocaleTimeString()}</div>`;
     cubesList.appendChild(item);
   });
   const ordersList = document.getElementById('myOrdersList');
