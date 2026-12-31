@@ -16,7 +16,7 @@
 import {
   FACE_LABELS, FACE_ORDER, TIERS, tryDecryptPayload, parseDecodedPayload, dataUrlForFileEntry,
 } from './crypto.js';
-import { detectTile, warpToCanonical, refineTileCorners, readCanonicalFaceId, faceScanQuality, canonsLookSame, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
+import { detectTile, straightenTile, faceScanQuality, canonsLookSame, checkCapturedFace, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
 import { showToast, showError } from './ui.js';
 
 const SAMPLE_SIZE = 720;        // lado del lienzo cuadrado de muestreo (más px/celda en Pro)
@@ -32,6 +32,14 @@ const ROTATE_PAUSE_MS = 1300;   // pausa con animación "gira el cubo"
 // la misma cara física nunca se captura dos veces, y una cara nueva entra al instante.
 const ID_CONFIRM = 2;           // lecturas de identidad IGUALES sobre la baldosa enderezada antes de capturar
 
+// Comprobación al capturar (solo el escáner del cubo): si una cara no se puede leer
+// —velo de luz sobre el acrílico, sombra— se le suman tomas de la misma cara, porque
+// el reflejo cambia de sitio y el patrón no. Acotado: tras FACE_MAX_TRIES tomas la cara
+// se acepta igual y decide la verificación final, así nunca deja al usuario atascado.
+const FACE_MAX_TRIES = 4;
+const FACE_RETRY_MS = 380;      // entre tomas: da tiempo a que el reflejo se mueva
+const POOL_MAX = 16;            // tomas guardadas como máximo (memoria del teléfono)
+
 function guideCorners(){
   const m = Math.round(SAMPLE_SIZE * GUIDE_INSET);
   const e = SAMPLE_SIZE - m;
@@ -46,6 +54,7 @@ const DETECT_HINTS = [
   'Acércate hasta llenar el recuadro con la cara.',
   'Endereza la cara: bordes paralelos al recuadro.',
   'Evita sombras y reflejos en el borde del cubo.',
+  '¿Tiene acrílico? Inclínalo un poco: que no refleje lámparas ni ventanas.',
 ];
 function detectHint(){ return DETECT_HINTS[Math.floor(Date.now() / 1600) % DETECT_HINTS.length]; }
 
@@ -59,7 +68,8 @@ function detectHint(){ return DETECT_HINTS[Math.floor(Date.now() / 1600) % DETEC
  *   labelComplete: string,
  *   labelIncomplete: (faltan) => string,
  *   resetAfterAction: boolean (default false),
- *   onAction: async (canonByFace, { pass }) => void,   // lanza Error en caso de fallo
+ *   checkFace?: (canons, slotHint) => { ok, slot },   // ¿la cara ya se lee por sí sola?
+ *   onAction: async (canonByFace, { pass, extras }) => void,   // lanza Error en caso de fallo
  * }
  */
 export function createLiveScanner(config){
@@ -83,6 +93,15 @@ export function createLiveScanner(config){
   let pendingId = -1, pendingCount = 0;
   let lockBar = null;
   let captured = {};
+  // Tomas adicionales por hueco (misma cara, otro reflejo) y reserva de tomas aún sin
+  // hueco: intentos de la cara actual y caras retiradas por no leerse bien.
+  let extras = {};
+  let verified = {};      // huecos cuya cara ya validó sola con Reed-Solomon
+  let pool = [];          // [{ canon, retired }]
+  let nextTryAt = 0;
+  // Caras de la parte recién agregada (resetAfterAction): siguen delante de la cámara
+  // y sin esto entraban en la parte SIGUIENTE, mezclando dos partes sin aviso.
+  let finished = [];
   let lastDiagnosticUrl = null;
   // Auto-verificación: apenas hay 6 caras se reconstruye el cubo (SIN frase) para
   // saber si el escaneo es bueno. `scanVersion` sube en cada captura/descarte, así
@@ -160,7 +179,7 @@ export function createLiveScanner(config){
     if (lockBar) lockBar.style.width = `${Math.round(Math.min(1, frac || 0) * 100)}%`;
   }
 
-  /** Endereza el cuadro ACTUAL del lienzo a un cuadrado canónico. Afina las
+  /** Endereza el cuadro ACTUAL del lienzo a un cuadrado canónico → { canon, id }. Afina las
    * esquinas reales del marco antes de enderezar: la detección es tolerante a
    * desalineación pero la rejilla de datos no, así que sin esto la lectura sale
    * corrida aunque la cara se haya "detectado bien". */
@@ -170,9 +189,7 @@ export function createLiveScanner(config){
     // físico de margen de corte desigual), el afinado parte de ESE cuadro y activa
     // la ventana que ignora la transición falsa fondo→margen. Con la guía cruda
     // (compatibilidad) se comporta como siempre.
-    const base = detection.corners || guideCorners();
-    const corners = refineTileCorners(img.data, SAMPLE_SIZE, SAMPLE_SIZE, base, detection.rotation, { trustCorners: !!detection.corners });
-    return warpToCanonical(img.data, SAMPLE_SIZE, SAMPLE_SIZE, corners, detection.rotation);
+    return straightenTile(img.data, SAMPLE_SIZE, SAMPLE_SIZE, detection, guideCorners());
   }
 
   function resetStable(){ stableFace = -1; stableCount = 0; stableMiss = 0; pendingId = -1; pendingCount = 0; }
@@ -185,9 +202,12 @@ export function createLiveScanner(config){
   /** Guarda la baldosa en el hueco `slot` (puede diferir de la etiqueta leída si
    * su lugar estaba ocupado: el descifrado no depende de la etiqueta, la
    * asignación real la resuelve Reed-Solomon). */
-  function finalizeCapture(canon, slot){
+  function finalizeCapture(canon, slot, more = [], ok = false){
     setLock(false, 0);
     resetStable();
+    extras[slot] = more;
+    verified[slot] = ok;
+    pool = pool.filter(p => !more.includes(p.canon));
     const isNew = !captured[slot];
     captured[slot] = canon;
     scanVersion++; lastReconstruction = null; // las caras cambiaron: invalida la cache
@@ -220,7 +240,7 @@ export function createLiveScanner(config){
     const version = scanVersion;
     setTimeout(() => {
       let reconstruction = null;
-      try{ reconstruction = config.verifyReconstruction({ ...captured }); } catch(_){ reconstruction = null; }
+      try{ reconstruction = config.verifyReconstruction({ ...captured }, { ...extras }); } catch(_){ reconstruction = null; }
       verifying = false;
       // Si el usuario cambió algo mientras verificábamos, recalcula.
       if (version !== scanVersion){
@@ -297,8 +317,7 @@ export function createLiveScanner(config){
     // Estable: endereza ESTE cuadro y solo captura si la baldosa enderezada se lee
     // limpia (COMPUERTA de calidad). Esto evita capturar encuadres torcidos/borrosos
     // como basura — la causa de que "ya no descifre".
-    const canon = warpCurrentFrame(det);
-    const idInfo = readCanonicalFaceId(canon);
+    const { canon, id: idInfo } = warpCurrentFrame(det);
     if (!idInfo.ok){
       // El cuadro entró torcido/borroso: no captura, pide enderezar y reintenta.
       stableCount = Math.max(1, STABLE_NEEDED - 1);
@@ -342,13 +361,45 @@ export function createLiveScanner(config){
       setStatus('Esa cara ya está capturada ✓ — muestra OTRA cara.');
       return;
     }
-    let slot = idInfo.faceIndex;
+    if (finished.some(c => canonsLookSame(canon, c))){
+      stableCount = Math.max(1, STABLE_NEEDED - 1);
+      setLock(false, 0);
+      setStatus('Esa cara es de la parte que ya agregaste — muestra la siguiente parte.');
+      return;
+    }
+    let slot = idInfo.faceIndex, more = [], ok = false;
+    if (config.checkFace){
+      if (ts < nextTryAt) return;
+      const verdict = assessFace(canon, slot, ts);
+      if (!verdict) return; // aún no se lee: se guardó la toma y se pide inclinar
+      ({ slot, more, ok } = verdict);
+    }
     if (captured[slot]){
       slot = -1;
       for (let f = 0; f < FACE_COUNT; f++){ if (!captured[f]){ slot = f; break; } }
       if (slot < 0) return; // sin huecos (no debería pasar: 6/6 corta antes)
     }
-    finalizeCapture(canon, slot);
+    finalizeCapture(canon, slot, more, ok);
+  }
+
+  /** ¿La cara se puede leer ya con las tomas que hay de ella? Sí → { slot, more } para
+   * guardarla (con la posición que confirma Reed-Solomon, más fiable que las marcas).
+   * No → guarda la toma, pide mover el reflejo y devuelve null. */
+  function assessFace(canon, slotHint, ts){
+    const same = pool.filter(p => canonsLookSame(canon, p.canon));
+    const more = same.map(p => p.canon).slice(-5);
+    let check = null;
+    try{ check = config.checkFace([canon, ...more], slotHint); } catch(_){ /* sin veredicto: se acepta */ }
+    if (!check || check.ok) return { slot: check ? check.slot : slotHint, more, ok: !!check };
+    const tries = same.filter(p => !p.retired).length + 1;
+    if (tries >= FACE_MAX_TRIES) return { slot: slotHint, more, ok: false };
+    pool.push({ canon, retired: false });
+    if (pool.length > POOL_MAX) pool.shift();
+    nextTryAt = ts + FACE_RETRY_MS;
+    pendingCount = 1;
+    setLock(true, tries / FACE_MAX_TRIES);
+    setStatus(`Hay un reflejo suave sobre la cara — inclina un poco el cubo… (${tries}/${FACE_MAX_TRIES})`);
+    return null;
   }
 
   async function start(){
@@ -404,7 +455,7 @@ export function createLiveScanner(config){
   }
 
   function resetScan(){
-    captured = {};
+    captured = {}; extras = {}; verified = {}; pool = []; nextTryAt = 0; finished = [];
     resetStable(); paused = false;
     verifying = false; verifyCycles = 0;
     scanVersion++; lastReconstruction = null; lastVerifiedVersion = -1;
@@ -425,7 +476,7 @@ export function createLiveScanner(config){
    * cambiados = color/luz; si una cara sale torcida o recortada = captura. */
   function buildDiagnosticDataURL(){
     let report = null;
-    try{ report = diagnoseCanonicalFaces({ ...captured }, TIERS); } catch(_){ /* sin reporte */ }
+    try{ report = diagnoseCanonicalFaces({ ...captured }, TIERS, extras); } catch(_){ /* sin reporte */ }
     const grid = report ? report.grid : 24;
     const boxes = dataSampleBoxes(grid);
     // Dos secciones: arriba las caras en pequeño CON la rejilla magenta (para ojos
@@ -472,6 +523,20 @@ export function createLiveScanner(config){
     return cv.toDataURL('image/png');
   }
 
+  /** Quita caras para que se vuelvan a mostrar. Sus tomas no se tiran: suman
+   * evidencia cuando la misma cara vuelva a pasar. */
+  function dropFaces(list){
+    for (const f of list){
+      if (captured[f]) for (const c of [captured[f], ...(extras[f] || [])]) pool.push({ canon: c, retired: true });
+      delete captured[f]; delete extras[f]; delete verified[f];
+    }
+    while (pool.length > POOL_MAX) pool.shift();
+    scanVersion++; lastReconstruction = null;
+    resetStable(); paused = false;
+    if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
+    renderProgress();
+  }
+
   /** Tras un fallo de RECONSTRUCCIÓN, encuentra la cara con más bloques dañados
    * (un reflejo localizado suele dañar una sola), la QUITA y pide re-mostrarla.
    * Como la captura en vivo es instantánea, el usuario solo vuelve a enseñar esa
@@ -480,21 +545,25 @@ export function createLiveScanner(config){
    * nivel Reed-Solomon, pero re-capturar la cara sin luz sí. */
   function dropWorstFaceAndGuide(){
     let rep = null;
-    try{ rep = diagnoseCanonicalFaces({ ...captured }, TIERS); } catch(_){ return false; }
+    try{ rep = diagnoseCanonicalFaces({ ...captured }, TIERS, extras); } catch(_){ return false; }
     if (!rep) return false;
     let worst = -1, worstN = 0;
     for (let f = 0; f < FACE_COUNT; f++){ if (rep.perFaceFailed[f] > worstN){ worstN = rep.perFaceFailed[f]; worst = f; } }
     if (worst < 0 || worstN === 0) return false;
-    delete captured[worst];
-    scanVersion++; lastReconstruction = null;
-    resetStable(); paused = false;
-    if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
-    renderProgress();
+    // Si el diagnóstico señala pocas caras, se piden todas de una vez (con acrílico es
+    // normal que fallen dos); si las culpa a casi todas no es fiable: solo la peor.
+    // Una cara que ya validó por sí sola no se vuelve a pedir mientras haya otra
+    // sospechosa: el bloque que comparte con su vecina es el que falla.
+    const flagged = rep.perFaceFailed.map((n, f) => n > 0 ? f : -1).filter(f => f >= 0);
+    const unproven = flagged.filter(f => !verified[f]);
+    const bad = unproven.length ? unproven : flagged;
+    const drop = bad.length <= 3 ? bad : [worst];
+    dropFaces(drop);
     // Ojo: `worst` es el HUECO, no necesariamente el número físico de la cara (las
     // etiquetas pueden venir revueltas). El usuario no sabe cuál es: que muestre las
     // caras una por una — las ya capturadas se reconocen por CONTENIDO y se rechazan,
     // así que solo la que falta se recaptura.
-    setStatus(`Una cara salió con reflejo o daño (${worstN}/${rep.perFaceTotal[worst]} bloques). Muestra las caras una por una, inclinándolas para que no les dé la luz: solo la dañada se recaptura, y se descifra solo.`);
+    setStatus(`${drop.length === 1 ? 'Una cara salió' : drop.length + ' caras salieron'} con reflejo o sombra. Muestra las caras una por una, inclinándolas para que no les dé la luz: solo ${drop.length === 1 ? 'la dañada se recaptura' : 'las dañadas se recapturan'}, y se descifra solo.`);
     return true;
   }
 
@@ -523,13 +592,14 @@ export function createLiveScanner(config){
     // el descifrado es casi instantáneo (no repite el decode pesado).
     const reconstruction = (lastReconstruction && lastVerifiedVersion === scanVersion) ? lastReconstruction : null;
     try{
-      await config.onAction({ ...captured }, { pass, reconstruction });
-      if (config.resetAfterAction) resetScan();
+      await config.onAction({ ...captured }, { pass, reconstruction, extras: { ...extras } });
+      if (config.resetAfterAction){ const done = Object.values(captured); resetScan(); finished = done; }
     } catch(e){
       showError(e.message);
       // Solo si falló la RECONSTRUCCIÓN del cubo (no por frase incorrecta): muestra
       // el diagnóstico visual y deja lista la re-captura de la cara más dañada.
       if (config.diagnostic && e.scanFailed){ showDiagnostic(); dropWorstFaceAndGuide(); }
+      if (e.badFaces) dropFaces(e.badFaces); // el lector señaló exactamente cuáles repetir
     } finally {
       btn.disabled = false;
       renderProgress();
@@ -579,8 +649,7 @@ export function createLiveScanner(config){
       // Captura forzada del cuadro actual (escape para impacientes), sin compuertas:
       // guarda en la etiqueta leída (sobrescribiendo si hace falta).
       paused = false;
-      const canon = warpCurrentFrame(det);
-      const idInfo = readCanonicalFaceId(canon);
+      const { canon, id: idInfo } = warpCurrentFrame(det);
       const face = idInfo.ok ? idInfo.faceIndex : det.faceIndex;
       finalizeCapture(canon, face);
     });
@@ -637,22 +706,23 @@ const cubeScanner = createLiveScanner({
   labelIncomplete: n => `Descifrar (faltan ${n})`,
   resetAfterAction: false,
   diagnostic: true,
+  checkFace: (canons, slotHint) => checkCapturedFace(canons, slotHint, TIERS),
   // Verificación del escaneo SIN frase (se corre solo al completar las 6 caras). Dos
   // etapas: primero la rápida 'identity' (la identidad de cara se lee fiable → un cubo
   // bien capturado verifica casi al instante); si esa falla, el decode COMPLETO con
   // fallback por permutación, para NO culpar a una cara sana solo por una etiqueta de
   // cara mal leída. Solo si ambas fallan hay daño real y se re-pide una cara.
-  verifyReconstruction: (canonByFace) => {
-    try{ return decodeCanonicalFaces(canonByFace, TIERS, { phases: ['identity'] }); }
-    catch(_){ return decodeCanonicalFaces(canonByFace, TIERS); }
+  verifyReconstruction: (canonByFace, extras) => {
+    try{ return decodeCanonicalFaces(canonByFace, TIERS, { phases: ['identity'], extras }); }
+    catch(_){ return decodeCanonicalFaces(canonByFace, TIERS, { phases: ['permute'], field: false }); }
   },
-  onAction: async (canonByFace, { pass, reconstruction }) => {
+  onAction: async (canonByFace, { pass, reconstruction, extras }) => {
     let payload = reconstruction && reconstruction.payload;
     if (!payload){
       // Sin reconstrucción cacheada: decode completo (permite el fallback por
       // permutación). Marca el fallo de RECONSTRUCCIÓN (escaneo) para distinguirlo de
       // una frase incorrecta: solo el primero justifica re-escanear una cara.
-      try{ ({ payload } = decodeCanonicalFaces(canonByFace, TIERS)); }
+      try{ ({ payload } = decodeCanonicalFaces(canonByFace, TIERS, { extras })); }
       catch(e){ e.scanFailed = true; throw e; }
     }
     let result;

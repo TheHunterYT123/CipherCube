@@ -355,6 +355,46 @@ export function rsDecodeBlockErasures(received, k, parity, erasurePositions){
   return { data: received.slice(0,k), corrected:-1, success:false };
 }
 
+/** Corrige a la vez BORRONES (posiciones sospechosas dadas) y ERRORES en otras
+ * posiciones desconocidas: hasta 2·errores + borrones ≤ parity-2. Los dos síndromes
+ * que se dejan libres son la misma salvaguarda que en rsDecodeRawWithErasures: sin
+ * ellos, una marca adivinada podría "validar" basura. Cubre el caso que ni la
+ * corrección ciega (parity/2 errores) ni la de solo borrones alcanzan: varias
+ * celdas dudosas MÁS alguna mal leída con total confianza. */
+export function rsDecodeBlockErrorsErasures(received, k, parity, erasurePositions){
+  const n = k + parity, fail = { data: received.slice(0,k), corrected:-1, success:false };
+  const er = [...new Set(erasurePositions)].filter(p => p >= 0 && p < n), f = er.length;
+  if (f === 0 || f > parity - 2) return fail;
+  const S = []; for (let j=1;j<=parity;j++) S.push(rsEvalPoly(received, rsPow(2,j)));
+  // Localizador de los borrones y síndromes modificados: eliminan su aporte, así
+  // que lo que queda depende solo de los errores en posiciones desconocidas.
+  let g = [1];
+  for (const p of er){
+    const X = rsPow(2, n-1-p), next = new Array(g.length+1).fill(0);
+    g.forEach((v,i) => { next[i] ^= v; next[i+1] ^= rsMul(v,X); });
+    g = next;
+  }
+  const T = [];
+  for (let j=f;j<parity;j++){ let t=0; for (let l=0;l<=f;l++) t ^= rsMul(g[l], S[j-l]); T.push(t); }
+  if (T.every(x=>x===0)) return rsDecodeBlockErasures(received, k, parity, er);
+  for (let e=1; 2*e+f <= parity-2; e++){
+    const M=[], v=[];
+    for (let i=0;i<e;i++){ const row=[]; for (let j=0;j<e;j++) row.push(T[i+e-1-j]); M.push(row); v.push(T[i+e]); }
+    const lam = rsSolveGF(M,v);
+    if (!lam) continue;
+    const pos = [];
+    for (let l=0;l<n;l++){
+      const xInv = rsPow(2,-l); let sum=1, xp=xInv;
+      for (let d=0;d<e;d++){ sum ^= rsMul(lam[d],xp); xp = rsMul(xp,xInv); }
+      if (sum===0) pos.push(n-1-l);
+    }
+    if (pos.length !== e || pos.some(p => er.includes(p))) continue;
+    const r = rsDecodeBlockErasures(received, k, parity, [...er, ...pos]); // reverifica todos los síndromes
+    if (r.success) return r;
+  }
+  return fail;
+}
+
 /** Como rsDecodeRawToPayload, pero si un bloque falla la corrección ciega lo
  * reintenta por BORRONES con `byteSuspicion` (sospecha por byte del flujo raw;
  * 0 = no sospechoso, mayor = más probable que esté mal leído). Por bloque, marca

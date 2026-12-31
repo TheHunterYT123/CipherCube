@@ -13,7 +13,7 @@ import {
   payloadToShare, reconstructSecret, parseDecodedPayload, dataUrlForFileEntry,
 } from './crypto.js';
 import {
-  detectSheetTier, decodeSheetImage, isShareSheet, decodeShareSheetImage, shareFacesToPayload,
+  detectSheetTier, decodeSheetImage, isShareSheet, decodeShareSheetImage, shareFacesToPayload, checkShareFace,
 } from './cube3d.js';
 import { createLiveScanner, stopLiveScanner, startLiveScanner } from './camera-live.js';
 import { showError, showToast } from './ui.js';
@@ -315,8 +315,9 @@ export function initCamera(){
     labelComplete: 'Agregar parte',
     labelIncomplete: n => `Agregar parte (faltan ${n})`,
     resetAfterAction: true,
-    onAction: async (canonByFace) => {
-      const payload = shareFacesToPayload(canonByFace);
+    checkFace: checkShareFace,
+    onAction: async (canonByFace, { extras }) => {
+      const payload = shareFacesToPayload(canonByFace, extras);
       const share = payloadToShare(payload);
       collectedShares.push({ label: `Parte escaneada #${collectedShares.length + 1}`, share });
       renderShareUploadList();
