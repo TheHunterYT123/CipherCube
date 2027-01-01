@@ -632,9 +632,53 @@ export function readCubeByField(facesCanons, grid, parities){
     if (solveApart(solved, order, reader, k, parity) && solved.every(Boolean)) return assemble(solved, usable, k, parity, order);
     reader.setKnown(facesCanons.map(() => null));
     const failed = []; solved.forEach((s, i) => { if (!s) failed.push(i); });
-    if (!bestFail || failed.length < bestFail.failed.length) bestFail = { failed, numBlocks, parity, order, ...perFace(failed, numBlocks, grid, order, doubt) };
+    if (!bestFail || failed.length < bestFail.failed.length) bestFail = { failed, numBlocks, parity, order, ...perFace(failed, numBlocks, grid, order, doubt), resume: resumable(solved, order, reader, k, parity, usable) };
   }
   return bestFail;
+}
+
+// Bytes que puede corregir un bloque en un reintento. Se prueban muchas tomas seguidas,
+// así que solo vale una corrección pequeña: con 3, que salga un bloque falso es ~1 en 10^8.
+const RETRY_MAX_FIXED = 3, RETRY_READS = 12;
+
+/** Sigue donde se quedó una lectura incompleta: con UNA toma nueva de una cara solo
+ * intenta los bloques que faltan y la tocan. Cuesta unos pocos ms, frente a releer las
+ * seis caras con todas sus tomas (cientos de ms, que en un teléfono congelaban la cámara).
+ * `retry(f, canon)` → { payload, … } si completó el cubo, o { touched, faces } si no. */
+function resumable(solved, order, reader, k, parity, usable){
+  const per = reader.per, grid = reader.grid, bytesPerFace = per * 3 / 8, lists = [];
+  const read = face => bytesWithMargin(face.labels, face.margin);
+  const known = f => lists[f] || (lists[f] = reader.takes(f).map(read));
+  return (f, canon) => {
+    const slot = order.indexOf(f), p = prepare(canon, grid);
+    const pending = solved.map((s, i) => i).filter(i => !solved[i] && Math.floor(i * RS_N / bytesPerFace) <= slot && Math.floor((i * RS_N + RS_N - 1) / bytesPerFace) >= slot);
+    if (pending.length){
+      // Dos lecturas de la toma (los dos modelos de color), apoyadas en lo ya demostrado.
+      const start = p.start || (p.start = settleCapture(p.ring, grid, START_RADII.slice(1, 2)));
+      let face = { labels: start }, veil = null;
+      for (let i = 0; i < 2; i++){ const v = veilStep(p.light, face.labels, veil, grid); veil = v.veil; face = fuse([v.cost], per); }
+      const fresh = [face, fuse([cellCosts(p.ring, start, p.sure, grid)], per)].map(x => read(applySure(x, p.sure)));
+      for (const i of pending){
+        const from = i * RS_N, first = Math.floor(from / bytesPerFace), at = from - first * bytesPerFace;
+        const cut = Math.min(RS_N, bytesPerFace - at);
+        const heads = first === slot ? fresh : known(order[first]);
+        const tails = cut === RS_N ? [null] : first + 1 === slot ? fresh : known(order[first + 1]);
+        for (const x of heads) for (const y of tails){
+          if (solved[i]) break;
+          const block = new Uint8Array(RS_N);
+          block.set(x.bytes.subarray(at, at + cut));
+          if (y) block.set(y.bytes.subarray(0, RS_N - cut), cut);
+          const res = rsDecodeBlock(block, k, parity);
+          if (res.success && res.corrected <= RETRY_MAX_FIXED) solved[i] = res;
+        }
+      }
+      lists[f] = [...known(f), ...fresh].slice(-RETRY_READS);
+      if (solved.every(Boolean)) return assemble(solved, usable, k, parity, order);
+    }
+    const faces = new Set();
+    solved.forEach((s, i) => { if (!s){ faces.add(order[Math.floor(i * RS_N / bytesPerFace)]); faces.add(order[Math.floor((i * RS_N + RS_N - 1) / bytesPerFace)]); } });
+    return { touched: pending.length > 0, faces: [...faces] };
+  };
 }
 
 function assemble(solved, usable, k, parity, order){

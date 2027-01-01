@@ -86,6 +86,25 @@ test('una cara ya demostrada no vuelve a fallar, y repetir la misma toma mala no
   assert.deepEqual(Buffer.from(Q.joinProvenFaces(set, C.TIERS, extras).payload), Buffer.from(c.payload));
 });
 
+test('reintento de una cara: solo prueba lo que falta, barato y sin inventar', () => {
+  const c = cube(8), canons = {};
+  for (let f = 0; f < 6; f++){ canons[f] = shot(c, f, 0, f + 60).canon; assert.ok(Q.checkCapturedFace([canons[f]], f, C.TIERS).ok); }
+  const clean = canons[2], bad = { size: 600, data: clean.data.slice(), turn: 0 };
+  for (let y = 120; y < 135; y++) for (let x = 120; x < 480; x++) bad.data.fill(150, (y * 600 + x) * 4, (y * 600 + x) * 4 + 3);
+  let err = null; try{ Q.joinProvenFaces({ ...canons, 2: bad }, C.TIERS); } catch(e){ err = e; }
+  assert.ok(err && err.retry, 'debe poder continuar');
+  const other = err.retry(4, canons[4]);
+  assert.ok(!other.payload && !other.touched, 'una cara ajena no cuenta');
+  const ms = [];
+  for (let i = 0; i < 5; i++){ const t = performance.now(), r = err.retry(2, { size: 600, data: bad.data.slice(), turn: 0 }); ms.push(performance.now() - t); assert.ok(!r.payload && r.faces.includes(2), 'la misma toma mala no resuelve'); }
+  ms.sort((x, y) => x - y);
+  assert.ok(ms[2] < 80, `cada reintento ${ms[2].toFixed(0)} ms`);
+  const done = err.retry(2, shot(c, 2, 180, 91).canon);
+  assert.ok(done.payload, 'una toma limpia lo completa');
+  assert.deepEqual(Buffer.from(done.payload), Buffer.from(c.payload));
+  return `mediana ${ms[2].toFixed(0)} ms`;
+});
+
 // Diagnósticos REALES del cubo terminado (no se suben al repositorio).
 const load = n => { const u = new URL(`./fixtures/${n}`, import.meta.url); return existsSync(u) ? diagnosticFaces(decodePng(readFileSync(u))) : null; };
 const a = load('cubo-final-v34.png'), b = load('cubo-final-v35.png');

@@ -1404,10 +1404,14 @@ export function joinProvenFaces(canonByFace, tiers, extras = {}){
   for (const { key, grid } of rankTiers(captures.map(c => c[0]), tiers)){
     const r = readCubeByField(captures, grid, parityCandidatesForGrid(grid));
     if (r && r.payload) return { payload: r.payload, totalCorrected: r.totalCorrected, grid, tier: key, parity: r.parity };
-    if (r && (!best || r.failed.length / r.numBlocks < best.failed.length / best.numBlocks)) best = r;
+    if (r && (!best || r.failed.length / r.numBlocks < best.failed.length / best.numBlocks)) best = { ...r, grid, tier: key };
   }
   const err = new Error('Falta un bloque compartido entre dos caras.');
   err.faces = best ? best.perFaceFailed.map((n, f) => n ? f : -1).filter(f => f >= 0) : []; // huecos que conviene volver a ver
+  if (best){ // con una toma nueva se sigue desde aquí, sin releer todo (ver fieldcolor.js)
+    const { resume, parity } = best, grid = best.grid, tier = best.tier;
+    err.retry = (f, canon) => { const r = resume(f, canon); return r.payload ? { payload: r.payload, totalCorrected: r.totalCorrected, grid, tier, parity } : r; };
+  }
   throw err;
 }
 
