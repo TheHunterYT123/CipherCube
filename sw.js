@@ -3,7 +3,7 @@
    SERVICE WORKER — cache del app shell para uso offline.
    Sube CACHE_NAME al publicar cambios para invalidar cachés viejas.
    ========================================================= */
-const CACHE_NAME = 'ciphercube-v38'; // mantener en sincronía con el "escáner vNN" visible en index.html
+const CACHE_NAME = 'ciphercube-v39'; // mantener en sincronía con el "escáner vNN" visible en index.html
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -26,6 +26,10 @@ const PRECACHE_URLS = [
   './js/crypto.js',
   './js/cube-preview.js',
   './js/cube-file.js',
+  './js/mosaic.js',
+  './js/install.js',
+  './vendor/cubo3d.js',
+  './assets/ciphercube.glb',
   './js/storage.js',
   './js/argon2-loader.js',
   './assets/logo-black.png',
@@ -56,6 +60,8 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  // La web comercial vive en sitio/, dentro de este alcance: no es parte de la app ni va en su caché.
+  if (url.pathname.startsWith(new URL('./sitio/', self.registration.scope).pathname)) return;
 
   event.respondWith(
     fetch(event.request).then(response => {

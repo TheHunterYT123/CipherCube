@@ -42,7 +42,7 @@ export function initKit() {
     $('[data-precio]').textContent = money(s.priceCents);
     $('[data-envio]').textContent = s.shippingCents ? `Envío: ${money(s.shippingCents)}.` : 'Envío incluido en México.';
     if (s.maxQty > 0) max = s.maxQty; qty = Math.min(qty, max); draw(); say(note, blocked(s));
-  }).catch(() => say(note, 'No pudimos consultar la tienda. El precio se confirma antes de pagar.'));
+  }).catch(e => say(note, e.closed ? 'La compra en línea abre pronto.' : 'No pudimos consultar la tienda. El precio se confirma antes de pagar.'));
   $('.agregar').addEventListener('submit', e => {
     e.preventDefault(); const c = setCart({ qty: Math.min(max, getCart().qty + qty) });
     say(note, [`Listo: tienes ${c.qty} ${c.qty === 1 ? 'kit' : 'kits'} en el carrito. `, h('a', { href: `${BASE}carrito/` }, 'Ver carrito')], 'bien');

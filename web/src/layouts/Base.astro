@@ -4,7 +4,7 @@ import '../styles/web.css';
 import Fondo from '../components/Fondo.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import { FALTAN } from '../config.js';
+import { APP_URL, FALTAN } from '../config.js';
 const { title, description, privada = false } = Astro.props;
 const base = import.meta.env.BASE_URL;
 // Mientras no exista el dominio definitivo, ningún buscador debe indexarla.
@@ -28,6 +28,8 @@ const url = new URL(Astro.url.pathname, Astro.site);
   <meta property="og:image" content={new URL(`${base}cubo/compartir.jpg`, Astro.site)}>
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" sizes="32x32" href={`${base}favicon-32.png`}>
+  {/* Mismo origen que la app: el navegador ofrece instalarla desde aquí. */}
+  {APP_URL.startsWith('/') && <link rel="manifest" href={`${APP_URL}manifest.json`}>}
   <slot name="head" />
   <script is:inline>
     (function(){var t;try{t=localStorage.getItem('ciphercube-theme')}catch(_){}
@@ -41,6 +43,7 @@ const url = new URL(Astro.url.pathname, Astro.site);
   <Header />
   <main id="principal"><slot /></main>
   <Footer />
+  <script>import '../scripts/instalar.js';</script>
   <style>
     .saltar{position:fixed;left:12px;top:-60px;z-index:50;background:var(--color-accent);color:var(--color-on-accent);padding:12px 18px;border-radius:11px}
     .saltar:focus{top:12px}

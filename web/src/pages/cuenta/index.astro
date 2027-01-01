@@ -17,7 +17,7 @@ import { APP_URL } from '../../config.js';
         <form class="fila" data-form="clave"><div class="campo"><label for="actual">Actual</label><input id="actual" name="actual" type="password" autocomplete="current-password" required></div><div class="campo"><label for="nueva">Nueva</label><input id="nueva" name="nueva" type="password" autocomplete="new-password" required minlength="8" maxlength="200"></div><button class="boton claro" type="submit">Cambiar</button><p class="aviso" role="alert" tabindex="-1" hidden></p></form>
       </section>
       <section class="dosp"><h2>Verificación en dos pasos</h2><div class="dos"></div></section>
-      <p class="suave">Tus cubos no están aquí: la aplicación no envía su contenido ni su frase a ningún servidor. <a href={APP_URL}>Abrir aplicación</a></p>
+      <p class="suave">Tus cubos no están aquí: la aplicación no envía su contenido ni su frase a ningún servidor. <a href={APP_URL} data-app>Abrir aplicación</a></p>
     </div>
   </div>
 </Base>

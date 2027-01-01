@@ -9,6 +9,7 @@ const hint = on => { try { on ? localStorage.setItem(HINT, '1') : localStorage.r
 const hinted = () => { try { return !!localStorage.getItem(HINT); } catch { return true; } };
 
 async function raw(method, path, body, headers = {}) {
+  if (!API_URL) throw Object.assign(new Error('Las cuentas y la compra en línea abren pronto.'), { status: 0, closed: true });
   let res;
   try {
     res = await fetch(API_URL + path, {

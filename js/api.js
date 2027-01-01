@@ -9,7 +9,10 @@
    Los tokens se guardan en localStorage. El access token (corto) se manda en
    cada petición; si caduca, se renueva solo con el refresh token una vez.
    ========================================================= */
-const API_BASE = (typeof window !== 'undefined' && window.CIPHERCUBE_API_BASE) || 'http://localhost:4000';
+// Sin configurar, el servidor local solo se busca en desarrollo: en la app publicada esa petición
+// fallaría siempre y el navegador pediría permiso para acceder a la red local.
+const LOCAL = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const API_BASE = (typeof window !== 'undefined' && window.CIPHERCUBE_API_BASE) || (LOCAL ? 'http://localhost:4000' : null);
 
 const ACCESS_KEY = 'cc-access';
 const REFRESH_KEY = 'cc-refresh';
@@ -30,6 +33,7 @@ export function clearTokens(){
 /** ¿Está configurado/alcanzable el backend? Cachea el resultado. */
 let _backendUp = null;
 export async function backendAvailable(){
+  if (!API_BASE) return false;
   if (_backendUp !== null) return _backendUp;
   try{
     const res = await fetch(`${API_BASE}/health`, { method: 'GET' });

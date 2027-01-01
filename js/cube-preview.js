@@ -1,43 +1,41 @@
 'use strict';
 /* =========================================================
-   CUBE-PREVIEW — el cubo recién creado tal como queda armado: marco negro, los
-   stickers reales (los mismos que se imprimen) y los puntos del 1 al 6.
-   Solo CSS 3D: sin librerías y funciona sin conexión.
+   CUBE-PREVIEW — el cubo recién creado, armado y en 3D, con sus caras reales.
+   Es la misma escena de la web (vendor/cubo3d.js, generado en web/ con
+   `npm run app-3d`); se carga solo al crear un cubo.
    ========================================================= */
 import { renderAllFaceTilesV2 } from './cube3d.js';
 
-// En el orden de FACE_ORDER: arriba, izquierda, frente, derecha, atrás, abajo.
-const FACES = ['rotateX(90deg)', 'rotateY(-90deg)', '', 'rotateY(90deg)', 'rotateY(180deg)', 'rotateX(-90deg)'];
+const SIDE = 720, COLS = 3;
+let stage = null, run = 0;
 
-const el = (tag, className) => Object.assign(document.createElement(tag), { className });
-let stop = () => {};
-
-export function renderCubePreview(host, colorIndices, grid){
-  stop(); // el cubo anterior deja de girar
-  const spin = el('div', 'cubo3d-giro');
-  renderAllFaceTilesV2(colorIndices, grid).forEach((tile, i) => {
-    const face = el('div', 'cubo3d-cara'), pane = el('div', 'cubo3d-ventana'), dots = el('div', 'cubo3d-puntos');
-    face.style.transform = `${FACES[i]} translateZ(calc(var(--lado) / 2))`;
-    for (let d = 0; d <= i; d++) dots.appendChild(document.createElement('i'));
-    pane.appendChild(tile); face.append(pane, dots); spin.appendChild(face);
-  });
-  host.replaceChildren(spin);
-
-  let x = -26, y = -34, drag = null, raf = 0, auto = !matchMedia('(prefers-reduced-motion: reduce)').matches, last = 0;
-  const draw = () => { spin.style.transform = `translateZ(calc(var(--lado) / -2)) rotateX(${x}deg) rotateY(${y}deg)`; };
-  const tick = now => {
-    if (!auto || !host.isConnected) return;
-    if (last) y += (now - last) * 0.012;
-    last = now; draw(); raf = requestAnimationFrame(tick);
-  };
-  host.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY }; auto = false; host.setPointerCapture(e.pointerId); };
-  host.onpointermove = e => {
-    if (!drag) return;
-    y += (e.clientX - drag.x) * 0.5;
-    x = Math.max(-89, Math.min(89, x - (e.clientY - drag.y) * 0.5));
-    drag = { x: e.clientX, y: e.clientY }; draw();
-  };
-  host.onpointerup = host.onpointercancel = () => { drag = null; };
-  stop = () => cancelAnimationFrame(raf);
-  draw(); if (auto) raf = requestAnimationFrame(tick);
+function atlas(tiles){
+  const cv = document.createElement('canvas'); cv.width = SIDE * COLS; cv.height = SIDE * 2;
+  const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
+  tiles.forEach((t, i) => ctx.drawImage(t, (i % COLS) * SIDE, Math.floor(i / COLS) * SIDE, SIDE, SIDE));
+  return cv;
 }
+/** Sin 3D en este equipo: las seis caras, tal como se imprimen. */
+function flat(host, tiles){
+  stage?.destroy(); stage = null;
+  host.classList.add('plano'); host.replaceChildren(...tiles);
+}
+
+export async function renderCubePreview(host, colorIndices, grid){
+  const mine = ++run, tiles = renderAllFaceTilesV2(colorIndices, grid);
+  closeCubePreview(); run = mine;
+  host.classList.remove('plano'); host.replaceChildren(); host.classList.add('cargando');
+  try{
+    const { createStage } = await import('../vendor/cubo3d.js');
+    const made = await createStage(host, {
+      model: './assets/ciphercube.glb', faces: atlas(tiles), assembled: true,
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onState: s => { if (s.lost) flat(host, tiles); },
+    });
+    if (mine !== run){ made.destroy(); return; }
+    stage = made;
+  } catch(e){ console.warn('[cubo 3D]', e); if (mine === run) flat(host, tiles); }
+  finally{ if (mine === run) host.classList.remove('cargando'); }
+}
+export function closeCubePreview(){ run++; stage?.destroy(); stage = null; }
+document.addEventListener('cc:theme-changed', () => stage?.refreshTheme());

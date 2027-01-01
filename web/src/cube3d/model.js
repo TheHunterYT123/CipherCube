@@ -2,7 +2,7 @@
    MODEL — carga las piezas reales (GLB sacado de los STEP) y monta las que no tienen STEP
    porque no se imprimen: stickers de 50 mm, acrílicos de 52 × 52 × 3 mm y los puntos blancos.
    ========================================================= */
-import { BoxGeometry, CircleGeometry, EdgesGeometry, Group, LineSegments, Mesh, PlaneGeometry, SRGBColorSpace, TextureLoader } from 'three';
+import { BoxGeometry, CanvasTexture, CircleGeometry, EdgesGeometry, Group, LineSegments, Mesh, PlaneGeometry, SRGBColorSpace, TextureLoader } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createMaterials } from './materials.js';
 
@@ -18,10 +18,11 @@ const DOTS = [
 ];
 const COLS = 3, ROWS = 2;
 
-export async function loadModel(base) {
+/** faces: lienzo con las 6 caras (3 × 2); sin él se usa el cubo de demostración. */
+export async function loadModel({ model, faces: own, demo }) {
   const [gltf, faces] = await Promise.all([
-    new GLTFLoader().loadAsync(`${base}cubo/ciphercube.glb`),
-    new TextureLoader().loadAsync(`${base}cubo/caras.png`),
+    new GLTFLoader().loadAsync(model),
+    own ? new CanvasTexture(own) : new TextureLoader().loadAsync(demo),
   ]);
   faces.colorSpace = SRGBColorSpace; faces.anisotropy = 8;
   const mats = createMaterials(faces);

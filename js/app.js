@@ -19,7 +19,9 @@ import { initCamera, resetCameraScreen } from './camera.js';
 import { initLiveScanner, startLiveScanner, stopLiveScanner } from './camera-live.js';
 import { renderAllFaceTilesV2 } from './cube3d.js';
 import { loadArgon2 } from './argon2-loader.js';
-import { renderCubePreview } from './cube-preview.js';
+import { renderCubePreview, closeCubePreview } from './cube-preview.js';
+import { initBackdrop, drawMeter } from './mosaic.js';
+import { initInstall } from './install.js';
 import { downloadCubeFile } from './cube-file.js';
 
 /* ---- Crear: capacidad ---- */
@@ -33,9 +35,18 @@ async function updateSecretCounter(){
   const packed = await packText(document.getElementById('secretText').value);
   if (run !== counterRun) return; // ya se escribió algo más nuevo
   const max = maxBytesNow();
-  counterEl.textContent = `${packed.bytes.length} / ${max} bytes` +
-    (packed.compressed ? ` · comprimido de ${packed.textLength}` : '');
+  counterEl.textContent = packed.bytes.length > max ? `No cabe por ${packed.bytes.length - max} bytes` : `${packed.bytes.length} de ${max} bytes`;
+  drawMeter(document.getElementById('secretMeter'), packed.bytes.length / max);
   counterEl.classList.toggle('over', packed.bytes.length > max);
+}
+
+/* ---- Crear: qué tan difícil es adivinar la frase (orientativo) ---- */
+const STRENGTH = ['Si la olvidas, nadie puede recuperarla.', 'Fácil de adivinar. Agrega palabras.', 'Va bien. Una o dos palabras más.', 'Buena frase. Apréndetela.'];
+function updateStrength(){
+  const text = document.getElementById('realPass').value.trim(), words = new Set(text.toLowerCase().split(/\s+/).filter(w => w.length > 2)).size;
+  const level = !text ? 0 : words >= 4 && text.length >= 18 ? 3 : words >= 3 || text.length >= 14 ? 2 : 1;
+  const el = document.getElementById('passStrength');
+  el.dataset.nivel = level; el.querySelector('span').textContent = STRENGTH[level];
 }
 
 /* ---- Crear > Cubo: volumen oculto ---- */
@@ -46,6 +57,8 @@ function initHiddenToggle(){
     updateSecretCounter();
   });
   document.getElementById('secretText').addEventListener('input', updateSecretCounter);
+  document.getElementById('realPass').addEventListener('input', updateStrength);
+  document.addEventListener('cc:theme-changed', updateSecretCounter);
 }
 
 /* ---- Crear > Cubo: generar + vista de resultado ---- */
@@ -64,8 +77,8 @@ function resetCreateForm(){
   const hiddenToggle = document.getElementById('hiddenToggle');
   hiddenToggle.checked = false;
   document.getElementById('hiddenFields').classList.remove('show');
-  updateSecretCounter();
-  document.getElementById('crearFormFields').style.display = 'block';
+  updateSecretCounter(); updateStrength(); closeCubePreview();
+  document.getElementById('crearFormFields').style.display = '';
   document.getElementById('resultView').classList.add('hidden');
   lastGenerated = null;
 }
@@ -76,6 +89,7 @@ function showResultAfterGenerate(data){
   document.getElementById('mpToggleBtn').textContent = 'Mostrar';
   document.getElementById('crearFormFields').style.display = 'none';
   document.getElementById('resultView').classList.remove('hidden');
+  document.getElementById('screen-crear').scrollTop = 0;
 }
 function initGenerate(){
   document.getElementById('generateBtn').addEventListener('click', async () => {
@@ -103,7 +117,7 @@ function initGenerate(){
       renderCubePreview(document.getElementById('cubePreview'), indices, built.grid);
       addCubeToHistory({ tier: TIERS[TIER].label, ts: new Date() });
     } catch(e){ showError(e.message); }
-    finally { btn.disabled=false; btn.textContent='Generar cubo cifrado'; }
+    finally { btn.disabled=false; btn.textContent='Crear cubo'; }
   });
 }
 /** Abre una hoja lista para imprimir (A4 o Carta): 6 caras a tamaño físico exacto
@@ -410,6 +424,8 @@ function safe(label, fn){
 }
 function initApp(){
   safe('applyTheme', applyTheme);
+  safe('backdrop', () => initBackdrop(document.getElementById('backdrop')));
+  safe('initInstall', initInstall);
   safe('loadArgon2', loadArgon2); // en segundo plano: si falla o tarda, buildPayload usa PBKDF2
   safe('initNavigation', initNavigation);
   safe('initCamera', initCamera);

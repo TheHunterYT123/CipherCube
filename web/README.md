@@ -14,7 +14,12 @@ La tienda y las cuentas necesitan el servidor: `cd backend && npm run migrate &&
 - `tests/escaneo-pantalla.js` comprueba en el navegador que el escáner de la app lee el cubo de la página.
 - `PUBLIC_APP_URL`, `PUBLIC_API_URL` y `PUBLIC_SITE_URL` se definen al desplegar. Sin `PUBLIC_SITE_URL` la página lleva `noindex`.
 
-**No publicar** hasta tener presentado el registro del diseño industrial. La carpeta está en `.git/info/exclude`.
 
-## El modelo 3D no está en el repositorio
-`public/cubo/ciphercube.glb` y las imágenes del cubo (`*.webp`, `compartir.jpg`) se quedan solo en local mientras no se decida publicarlos: el repositorio es público y desde el GLB se puede imprimir el cubo. Se regeneran con `npm run modelo`.
+## Publicar
+    npm run publicar     # genera ../sitio (la web) y ../404.html para GitHub Pages
+    npm run app-3d       # lleva la escena del cubo a la app (vendor/cubo3d.js)
+
+`sitio/` y `vendor/cubo3d.js` se generan: no se editan a mano.
+
+## El modelo 3D publicado es un señuelo
+Por fuera se ve igual, pero sus piezas no encajan. El real y la receta (`*.local.*`) y los STEP se quedan solo en local.

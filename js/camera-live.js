@@ -436,7 +436,7 @@ export function createLiveScanner(config){
   async function start(){
     if (running) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-      setStatus('Tu navegador no permite cámara aquí. Usa la opción de subir imagen.');
+      setStatus('Tu navegador no permite cámara aquí. Puedes abrir el archivo de tu cubo, aquí abajo.');
       els.viewfinder.classList.add('scan-error');
       return;
     }
@@ -449,7 +449,7 @@ export function createLiveScanner(config){
       });
     } catch(e){
       els.viewfinder.classList.add('scan-error');
-      setStatus('No se pudo abrir la cámara (permiso denegado o sin cámara). Usa la opción de subir imagen.');
+      setStatus('No se pudo abrir la cámara (permiso denegado o sin cámara). Puedes abrir el archivo de tu cubo, aquí abajo.');
       return;
     }
     els.viewfinder.classList.remove('scan-error');

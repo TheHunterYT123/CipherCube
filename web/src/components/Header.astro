@@ -14,7 +14,7 @@ const enlaces = [['Cómo funciona', `${b}#como-funciona`], ['Capacidad', `${b}#c
     </a>
     <nav id="menu" aria-label="Principal">
       {enlaces.map(([t, h]) => <a href={h}>{t}</a>)}
-      <a class="solo-menu" href={APP_URL}>Abrir aplicación</a>
+      <a class="solo-menu" href={APP_URL} data-app>Abrir aplicación</a>
     </nav>
     <div class="iconos">
       <button class="icono tema" type="button" aria-label="Cambiar entre tema claro y oscuro">
@@ -31,7 +31,7 @@ const enlaces = [['Cómo funciona', `${b}#como-funciona`], ['Capacidad', `${b}#c
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg>
       </button>
     </div>
-    <a class="boton chico app" href={APP_URL}>Abrir aplicación</a>
+    <a class="boton chico app" href={APP_URL} data-app>Abrir aplicación</a>
   </div>
 </header>
 

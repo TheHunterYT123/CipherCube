@@ -1,0 +1,1 @@
+import{c as e,s as t}from"./api.D-j7KJzr.js";new IntersectionObserver((n,r)=>{n.some(e=>e.isIntersecting)&&(r.disconnect(),e(`GET`,`/api/store`).then(e=>{document.querySelector(`#kit [data-precio]`).textContent=t(e.priceCents)}).catch(()=>{}))},{rootMargin:`400px`}).observe(document.querySelector(`#kit`));

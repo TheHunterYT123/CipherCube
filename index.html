@@ -31,67 +31,68 @@
 </head>
 <body>
 
+<canvas class="fondo-app" id="backdrop" aria-hidden="true"></canvas>
 <div class="app-shell">
   <div class="screen-area">
 
     <!-- ============ CREAR ============ -->
     <div class="screen" id="screen-crear">
-      <div class="h1 small">Crear</div>
-
       <div id="crear-cubo">
-        <div id="crearFormFields">
-          <div class="field">
-            <label class="field-label">Tu secreto</label>
-            <textarea id="secretText" placeholder="Contraseña, frase semilla, notas…"></textarea>
+        <div id="crearFormFields" class="crear-form">
+          <header class="crear-cabeza">
+            <div><div class="h1">Crea tu cubo</div><p>Se cifra aquí, en tu dispositivo.</p></div>
+            <button type="button" class="chip-instalar" id="installBtn" hidden>Instalar</button>
+          </header>
+
+          <section class="tarjeta tarjeta-secreto">
+            <label for="secretText">Tu secreto</label>
+            <textarea id="secretText" placeholder="Códigos, contraseñas, una nota…"></textarea>
+            <canvas class="medidor" id="secretMeter" width="60" height="4" aria-hidden="true"></canvas>
             <div class="capacity-badge" id="secretCounter"></div>
-          </div>
+          </section>
 
-          <div class="field"><label class="field-label">Frase maestra</label><input type="text" id="realPass" placeholder="al menos 6 caracteres, varias palabras" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><div class="hint">No la guardamos en ningún lado. Si la olvidas, no hay recuperación — por diseño.</div></div>
+          <section class="tarjeta">
+            <label for="realPass">Tu frase</label>
+            <input type="text" id="realPass" placeholder="cuatro palabras al azar" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+            <div class="fuerza" id="passStrength" data-nivel="0"><i></i><i></i><i></i><span>Si la olvidas, nadie puede recuperarla.</span></div>
+          </section>
 
-          <div class="lock-zone" id="hiddenZone">
+          <section class="tarjeta" id="hiddenZone">
             <div class="toggle-row" id="hiddenToggleRow">
-              <div><div class="ttitle">Volumen oculto</div><div class="tdesc">Negación plausible con frase señuelo</div></div>
-              <label class="switch"><input type="checkbox" id="hiddenToggle"><span class="sl"></span></label>
+              <div><div class="ttitle">Segunda frase</div><div class="tdesc">Muestra otro texto si te presionan</div></div>
+              <label class="switch"><input type="checkbox" id="hiddenToggle" aria-label="Usar una segunda frase"><span class="sl"></span></label>
             </div>
             <div class="hidden-fields" id="hiddenFields">
-              <div class="field" style="margin-bottom:0;"><label class="field-label">Frase señuelo</label><input type="text" id="decoyPass" placeholder="otra frase distinta" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>
-              <div class="field" style="margin-bottom:0;"><label class="field-label">Contenido señuelo</label><textarea id="decoyText" placeholder="ej. contraseñas viejas sin importancia"></textarea></div>
+              <input type="text" id="decoyPass" aria-label="Frase señuelo" placeholder="otra frase, distinta" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+              <textarea id="decoyText" aria-label="Texto señuelo" placeholder="lo que verá quien use esa frase"></textarea>
             </div>
-          </div>
+          </section>
 
-          <button class="btn btn-primary" id="generateBtn" style="margin-top:8px;">Generar cubo cifrado</button>
+          <button class="btn btn-primary btn-crear" id="generateBtn">Crear cubo</button>
         </div>
 
         <div class="result-view hidden" id="resultView">
-          <div class="result-canvas-wrap"><div class="cubo3d" id="cubePreview" role="img" aria-label="Así se ve tu cubo armado. Arrástralo para girarlo."></div><div class="hint hint-center">Así se verá armado. Arrástralo para girarlo.</div></div>
+          <div class="h1">Tu cubo está listo</div>
+          <div class="cubo3d" id="cubePreview"></div>
           <div class="master-phrase-card">
-            <div class="mp-warn">⚠ Guarda esta frase maestra</div>
-            <div class="mp-value" id="mpValue">••••••••••</div>
-            <div class="mp-actions">
-              <button type="button" id="mpCopyBtn">Copiar</button>
+            <div class="mp-warn">Guarda tu frase. Sin ella no se abre.</div>
+            <div class="mp-fila">
+              <div class="mp-value" id="mpValue">••••••••••</div>
               <button type="button" id="mpToggleBtn">Mostrar</button>
+              <button type="button" id="mpCopyBtn">Copiar</button>
             </div>
           </div>
           <div class="result-actions">
             <div class="download-dropdown" id="downloadDropdown">
-              <button class="btn btn-secondary" id="downloadMenuBtn">Descargar ▾</button>
+              <button class="btn btn-primary" id="downloadMenuBtn">Imprimir o descargar</button>
               <div class="download-menu hidden" id="downloadMenu">
-                <button type="button" id="downloadFileBtn">
-                  <span class="dm-title">Archivo del cubo</span>
-                  <span class="dm-desc">Para abrirlo en Descifrar sin cámara. Sigue protegido por tu frase.</span>
-                </button>
-                <button type="button" id="download3dA4Btn">
-                  <span class="dm-title">Imprimir y armar — A4</span>
-                  <span class="dm-desc">Hoja a tamaño real con líneas de corte e instrucciones. Imprime al 100% y pega en un cubo.</span>
-                </button>
-                <button type="button" id="download3dLetterBtn">
-                  <span class="dm-title">Imprimir y armar — Carta</span>
-                  <span class="dm-desc">Igual, en tamaño Carta (US Letter).</span>
-                </button>
+                <button type="button" id="download3dLetterBtn"><span class="dm-title">Imprimir en carta</span><span class="dm-desc">Seis caras a tamaño real, listas para recortar</span></button>
+                <button type="button" id="download3dA4Btn"><span class="dm-title">Imprimir en A4</span><span class="dm-desc">Lo mismo, en hoja A4</span></button>
+                <button type="button" id="downloadFileBtn"><span class="dm-title">Archivo del cubo</span><span class="dm-desc">Para abrirlo después sin cámara</span></button>
               </div>
             </div>
-            <button class="btn btn-secondary" id="viewInfoBtn">Ver información</button>
-            <button class="btn btn-ghost" id="createAnotherBtn">Crear otro cubo</button>
+            <div class="dos-botones"><button class="btn btn-secondary" id="viewInfoBtn">Detalles</button>
+            <button class="btn btn-secondary" id="createAnotherBtn">Crear otro</button></div>
           </div>
         </div>
       </div>
@@ -127,7 +128,7 @@
         </div>
         <div class="field" style="margin-top:6px;"><label class="field-label">Tu frase</label><input type="text" id="liveDecodePass" placeholder="la frase maestra o la señuelo" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>
         <button class="btn btn-primary" id="liveDecodeBtn" disabled>Descifrar (faltan 6)</button>
-        <div class="footnote" style="text-align:center;opacity:.55;margin-top:6px;">escáner v38</div>
+        <div class="footnote" style="text-align:center;opacity:.55;margin-top:6px;">escáner v39</div>
         <div class="output-box hidden" id="liveDecodeOutput"><div class="reveal-box" id="liveDecodeReveal"></div></div>
       </div>
 
@@ -270,6 +271,15 @@
   </div>
 
 </div>
+
+  <div class="info-sheet-backdrop" id="installSheet">
+    <div class="info-sheet" role="dialog" aria-modal="true" aria-label="Instalar en iPhone">
+      <div class="is-handle"></div>
+      <div class="is-title">Instalar en iPhone</div>
+      <p class="lead">En Safari, toca <b>Compartir</b> y luego <b>Agregar a inicio</b>.</p>
+      <button class="btn btn-primary">Entendido</button>
+    </div>
+  </div>
 
   <!-- ============ PANEL DE ADMINISTRACIÓN ============ -->
   <div class="admin-panel hidden" id="adminPanel">

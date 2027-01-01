@@ -1,7 +1,8 @@
 /* Direcciones y datos del negocio. Lo que cambia al desplegar va en variables de entorno. */
 const env = import.meta.env;
 export const APP_URL = env.PUBLIC_APP_URL || 'https://thehunteryt123.github.io/CipherCube/';
-export const API_URL = (env.PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+/* null = publicada sin servidor: la web se ve completa, pero sin cuentas ni compras. */
+export const API_URL = env.PUBLIC_API_URL ? env.PUBLIC_API_URL.replace(/\/$/, '') : env.DEV ? 'http://localhost:4000' : null;
 
 /* La ley pide decir quién vende y cómo contactarlo. Sin estos datos la web NO compila para
    publicarse (ver Base.astro); en local aparecen marcados como pendientes. */

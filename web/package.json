@@ -8,7 +8,9 @@
     "build": "astro build",
     "preview": "astro preview --port 4322",
     "modelo": "node tools/step-to-glb.mjs",
-    "cubo-demo": "node tools/make-demo-cube.mjs"
+    "cubo-demo": "node tools/make-demo-cube.mjs",
+    "app-3d": "node tools/app-3d.mjs",
+    "publicar": "node tools/publicar.mjs"
   },
   "dependencies": {
     "astro": "^7.5.8",

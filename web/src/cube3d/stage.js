@@ -28,12 +28,12 @@ function softShadow() {
   return m;
 }
 
-export async function createStage(host, { base = '/', reducedMotion = false, onState = () => {} } = {}) {
+export async function createStage(host, { base = '/', model: modelUrl = `${base}cubo/ciphercube.glb`, faces = null, assembled = false, reducedMotion = false, onState = () => {} } = {}) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
   let model;
-  try { model = await loadModel(base); } catch (e) { renderer.dispose(); throw e; }
+  try { model = await loadModel({ model: modelUrl, faces, demo: `${base}cubo/caras.png` }); } catch (e) { renderer.dispose(); throw e; }
   const { centro, pieces, mats } = model;
 
   const scene = new Scene(), cube = new Group(), camera = new PerspectiveCamera(FOV, 1, 1, 200);
@@ -81,7 +81,7 @@ export async function createStage(host, { base = '/', reducedMotion = false, onS
   }
 
   /* ---- Estado ---- */
-  let t = reducedMotion ? DURATION : 0, dir = 0, clock = 0;
+  let t = reducedMotion || assembled ? DURATION : 0, dir = 0, clock = 0;
   let spinOn = !reducedMotion, face = null, touched = -1e9;
   const turn = REST.clone(), vel = { x: 0, y: 0 }, dq = new Quaternion(), goal = new Quaternion();
   const pos = new Vector3(), quat = new Quaternion();

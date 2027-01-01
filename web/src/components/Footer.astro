@@ -6,7 +6,7 @@ const b = import.meta.env.BASE_URL;
   <div class="contenido pie">
     <p class="suave">CipherCube. Hecho en México.{NEGOCIO.correo && <> Escríbenos a <a href={`mailto:${NEGOCIO.correo}`}>{NEGOCIO.correo}</a>.</>}</p>
     <nav aria-label="Pie de página">
-      <a href={`${b}kit/`}>El kit</a><a href={APP_URL}>Aplicación</a><a href={`${b}cuenta/`}>Mi cuenta</a>
+      <a href={`${b}kit/`}>El kit</a><a href={APP_URL} data-app>Aplicación</a><a href={`${b}cuenta/`}>Mi cuenta</a>
       <a href={`${b}legal/devoluciones/`}>Devoluciones y garantía</a><a href={`${b}legal/privacidad/`}>Privacidad</a><a href={`${b}legal/terminos/`}>Términos</a>
     </nav>
   </div>
