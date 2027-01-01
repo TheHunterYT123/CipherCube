@@ -1,0 +1,7 @@
+---
+import Base from '../layouts/Base.astro';
+const { titulo } = Astro.props;
+---
+<Base title={`${titulo} | CipherCube`}>
+  <article class="contenido interior"><div class="prosa"><h1>{titulo}</h1><p class="suave">Última actualización: 1 de enero de 2027</p><slot /></div></article>
+</Base>

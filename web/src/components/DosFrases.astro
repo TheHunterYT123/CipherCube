@@ -1,0 +1,33 @@
+---
+import demo from '../data/cubo-demo.json';
+---
+<div class="dos panel" id="dos-frases">
+  <div class="texto">
+    <h3>Dos frases, si las necesitas</h3>
+    <p class="suave">Un cubo puede abrir con una frase tu secreto y con otra un texto sin importancia. Si te presionan, das la segunda. El cubo no muestra señales de que exista la primera, aunque quien conozca CipherCube puede sospecharlo.</p>
+  </div>
+  <div class="prueba">
+    <div class="segmentos" role="group" aria-label="Elige la situación">
+      <button type="button" data-caso="senuelo" aria-pressed="true">Te presionan</button>
+      <button type="button" data-caso="real" aria-pressed="false">Lo abres tú</button>
+    </div>
+    <p class="linea"><span>Frase</span><strong class="escrita">{demo.fraseSenuelo}</strong></p>
+    <p class="linea"><span>El cubo muestra</span><output class="salida">…</output></p>
+  </div>
+</div>
+
+<script>
+  import { initDosFrases } from '../scripts/dos-frases.js';
+  initDosFrases(document.querySelector('#dos-frases')!);
+</script>
+<style>
+  .dos{margin-top:clamp(44px,6vw,80px);padding:clamp(22px,3.4vw,44px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start}
+  .texto{display:grid;gap:12px}
+  h3{font-size:1.6rem;letter-spacing:-.025em}
+  .prueba{display:grid;gap:16px}
+  .linea{display:grid;gap:3px}
+  .linea span{color:var(--color-text-secondary);font-size:.95rem}
+  .escrita,.salida{font-family:var(--mono);font-size:1.05rem;font-weight:500;line-height:1.5;min-height:1.5em}
+  .salida{min-height:3em}
+  @media (max-width:820px){.dos{grid-template-columns:minmax(0,1fr)}}
+</style>

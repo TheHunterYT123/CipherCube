@@ -1,0 +1,23 @@
+{
+  "name": "ciphercube-web",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview --port 4322",
+    "modelo": "node tools/step-to-glb.mjs",
+    "cubo-demo": "node tools/make-demo-cube.mjs"
+  },
+  "dependencies": {
+    "astro": "^7.5.8",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "occt-import-js": "^0.0.23"
+  }
+}

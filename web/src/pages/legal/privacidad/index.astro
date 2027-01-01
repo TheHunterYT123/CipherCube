@@ -1,0 +1,32 @@
+---
+import Legal from '../../../components/Legal.astro';
+import Dato from '../../../components/Dato.astro';
+---
+<Legal titulo="Aviso de privacidad">
+  <p><strong>Tus secretos no nos llegan.</strong> El texto que cifras, tu frase y las imágenes de la cámara se procesan en tu dispositivo y no se envían a ningún servidor. Este aviso trata de los datos de tu cuenta y de tus compras.</p>
+  <h2>Responsable</h2>
+  <p><Dato k="nombre" />, con domicilio en <Dato k="domicilio" />. Contacto de privacidad: <Dato k="correo" />.</p>
+  <h2>Qué datos tratamos</h2>
+  <ul>
+    <li><strong>Cuenta:</strong> correo, nombre si lo escribes, contraseña en forma de hash que no podemos leer y, si la activas, la clave de la verificación en dos pasos.</li>
+    <li><strong>Compra:</strong> nombre de quien recibe, dirección, teléfono, correo, contenido del pedido e identificador del pago.</li>
+    <li><strong>Seguridad:</strong> fecha, tipo de evento, navegador y dirección IP de los inicios de sesión y otras acciones sensibles.</li>
+  </ul>
+  <p>No pedimos datos personales sensibles. No recibimos ni guardamos números de tarjeta.</p>
+  <h2>Para qué los usamos</h2>
+  <p>Son necesarios para crear y proteger tu cuenta, cobrar y enviar tu pedido, atender garantías y devoluciones, y cumplir obligaciones fiscales. No los usamos para publicidad ni los vendemos.</p>
+  <h2>Con quién se comparten</h2>
+  <ul>
+    <li>Mercado Pago o PayPal, según el método que elijas, para procesar el pago.</li>
+    <li>La paquetería, que recibe nombre, dirección y teléfono para la entrega.</li>
+    <li>Autoridades, cuando la ley lo exija.</li>
+  </ul>
+  <h2>Cookies y almacenamiento</h2>
+  <p>Usamos una cookie necesaria para mantener tu sesión. En tu navegador se guardan el carrito y el tema claro u oscuro. No hay cookies de publicidad ni de análisis.</p>
+  <h2>Cuánto tiempo</h2>
+  <p>Conservamos la cuenta mientras esté activa. Los datos de compras se conservan el tiempo que exigen las obligaciones fiscales y de garantía.</p>
+  <h2>Tus derechos</h2>
+  <p>Puedes acceder a tus datos, corregirlos, pedir que se cancelen u oponerte a su uso, y revocar tu consentimiento. Escribe a <Dato k="correo" /> desde el correo de tu cuenta y di qué necesitas. Si no quedas conforme, puedes acudir a la Secretaría Anticorrupción y Buen Gobierno.</p>
+  <h2>Cambios</h2>
+  <p>Si este aviso cambia, publicaremos aquí la nueva versión con su fecha. Si cambian las finalidades, te pediremos tu consentimiento de nuevo cuando haga falta.</p>
+</Legal>

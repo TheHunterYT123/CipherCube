@@ -68,6 +68,20 @@ await test('con y sin volumen oculto el cubo se ve igual: misma cabecera y mismo
   await assert.rejects(c.tryDecryptPayload(plain.payload, 'otra-frase-000'), /Frase incorrecta/);
 });
 
+// Mira TODOS los bytes, no solo la cabecera: una posición fija en unos cubos y al azar en
+// los otros basta para saber, sin ninguna frase, si hay un segundo secreto.
+await test('ningún byte en claro delata el volumen oculto', async () => {
+  const fixed = async extra => {
+    const all = [];
+    for (let i = 0; i < 6; i++) all.push((await c.buildPayload({ secretText: 'nota corta', realPass: PASS, hiddenEnabled: false, tier: 'mini', ...extra })).payload);
+    const out = [];
+    for (let i = 0; i < all[0].length; i++) if (all.every(p => p[i] === all[0][i])) out.push([i, all[0][i]]);
+    return out;
+  };
+  const plain = await fixed({}), hidden = await fixed({ hiddenEnabled: true, decoyPass: DECOY, decoyText: 'otra' });
+  assert.deepEqual(hidden, plain);
+});
+
 await test('cubos generados con el formato anterior se siguen abriendo', async () => {
   const old = JSON.parse(fs.readFileSync(new URL('./fixtures/cubos-formato-v31.json', import.meta.url)));
   const bytes = b => new Uint8Array(Buffer.from(b, 'base64'));

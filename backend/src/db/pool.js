@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dbPath = path.join(__dirname, '../../ciphercube.db');
+const dbPath = process.env.SQLITE_PATH || path.join(__dirname, '../../ciphercube.db');
 
 const usePg = !!(config.db.connectionString || config.db.host) && process.env.DB_DRIVER !== 'sqlite';
 
@@ -54,10 +54,10 @@ function toPgPlaceholders(text){
  * Ejecuta una consulta parametrizada. Async en ambos drivers.
  * @returns {Promise<{rows: object[], rowCount: number}>}
  */
-export async function query(text, params = []){
+export async function query(text, params = [], client = _pg){
   try{
     if (driver === 'pg'){
-      const res = await _pg.query(toPgPlaceholders(text), params);
+      const res = await client.query(toPgPlaceholders(text), params);
       return { rows: res.rows, rowCount: res.rowCount };
     }
     const stmt = _sqlite.prepare(text);
@@ -75,6 +75,34 @@ export async function query(text, params = []){
     throw e;
   }
 }
+
+/**
+ * Ejecuta `fn(q)` dentro de una transacción: o queda todo, o no queda nada.
+ * Usa `q` (misma firma que query) para todo lo de dentro. En SQLite solo hay una
+ * conexión, así que las transacciones se ponen en fila.
+ */
+let _queue = Promise.resolve();
+export async function tx(fn){
+  if (driver === 'pg'){
+    const client = await _pg.connect();
+    try{
+      await client.query('BEGIN');
+      const out = await fn((t, p) => query(t, p, client));
+      await client.query('COMMIT');
+      return out;
+    } catch(e){ await client.query('ROLLBACK').catch(() => {}); throw e; }
+    finally{ client.release(); }
+  }
+  const run = _queue.then(async () => {
+    _sqlite.exec('BEGIN IMMEDIATE');
+    try{ const out = await fn(query); _sqlite.exec('COMMIT'); return out; }
+    catch(e){ _sqlite.exec('ROLLBACK'); throw e; }
+  });
+  _queue = run.catch(() => {});
+  return run;
+}
+/** Bloquea la fila leída hasta cerrar la transacción (SQLite ya bloquea toda la base). */
+export const FOR_UPDATE = usePg ? ' FOR UPDATE' : '';
 
 /** Ejecuta SQL crudo de varias sentencias (para aplicar el esquema). */
 export async function exec(sql){

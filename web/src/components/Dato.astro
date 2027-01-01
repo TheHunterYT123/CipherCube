@@ -1,0 +1,5 @@
+---
+import { NEGOCIO } from '../config.js';
+const { k } = Astro.props, nombres = { nombre: 'nombre del responsable', domicilio: 'domicilio', correo: 'correo', telefono: 'teléfono' };
+---
+{NEGOCIO[k] ? (k === 'correo' ? <a href={`mailto:${NEGOCIO[k]}`}>{NEGOCIO[k]}</a> : NEGOCIO[k]) : <mark class="pendiente">{nombres[k]} por definir</mark>}

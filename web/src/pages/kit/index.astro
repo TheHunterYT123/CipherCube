@@ -1,0 +1,72 @@
+---
+import Base from '../../layouts/Base.astro';
+import Video from '../../components/Video.astro';
+import { CONTENIDO } from '../../data/kit.js';
+import { PRECIO_REFERENCIA } from '../../config.js';
+import { money } from '../../scripts/api.js';
+const b = import.meta.env.BASE_URL;
+const fotos = [['armado', 'Cubo armado'], ['separado', 'Piezas separadas'], ['frente', 'Cara de frente, con el patrón cifrado']];
+---
+<Base title="Kit CipherCube Mini" description="Cubo impreso en 3D, seis marcos a presión, seis acrílicos y papel adhesivo mate, en una caja magnética. Crea tu propio cubo cifrado.">
+  <div class="contenido interior">
+    <div class="producto">
+      <div class="galeria">
+        <div class="grande panel"><img src={`${b}cubo/armado.webp`} width="1200" height="1200" alt="Cubo armado"></div>
+        <div class="minis">{fotos.map(([f, t], i) => <button type="button" class="panel" data-foto={`${b}cubo/${f}.webp`} aria-label={t} aria-pressed={i === 0 ? 'true' : 'false'}><img src={`${b}cubo/${f}.webp`} width="160" height="160" alt=""></button>)}</div>
+        <p class="suave pie">Imágenes del modelo digital con las medidas reales. Las fotografías del kit completo están en preparación.</p>
+      </div>
+      <div class="compra">
+        <h1>Kit CipherCube Mini</h1>
+        <p class="entrada">El cubo, sus protecciones y el papel para imprimir tu secreto. La aplicación es gratuita y no necesita cuenta.</p>
+        <p class="precio"><strong data-precio>{money(PRECIO_REFERENCIA)}</strong> <span class="suave">MXN, IVA incluido. <span data-envio></span></span></p>
+        <form class="agregar">
+          <div class="cantidad" role="group" aria-label="Cantidad">
+            <button type="button" data-d="-1" aria-label="Quitar uno">−</button><output>1</output><button type="button" data-d="1" aria-label="Agregar uno">+</button>
+          </div>
+          <button class="boton" type="submit">Agregar al carrito</button>
+        </form>
+        <p class="aviso estado" role="status" hidden></p>
+        <dl>
+          <div><dt>Medida armado</dt><dd>73.8 mm por lado</dd></div>
+          <div><dt>Capacidad</dt><dd>972 bytes de texto, o 470 por frase si usas dos</dd></div>
+          <div><dt>Material</dt><dd>Plástico PLA negro y acrílico de 3 mm</dd></div>
+          <div><dt>Necesitas</dt><dd>Impresora a color, tijeras o cúter, y un teléfono con cámara</dd></div>
+          <div><dt>Cuidado</dt><dd>Lugar seco, lejos del sol directo y del calor</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <section class="contenido-caja">
+      <div><h2>Qué viene en la caja</h2><Video id="kit" /></div>
+      <ul>{CONTENIDO.map(([t, d]) => <li><strong>{t}</strong><span class="suave">{d}</span></li>)}</ul>
+    </section>
+  </div>
+</Base>
+<script>
+  import { initKit } from '../../scripts/tienda.js';
+  initKit();
+</script>
+<style>
+  .producto{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:start}
+  .galeria{display:grid;gap:12px;position:sticky;top:calc(var(--alto-barra) + 20px)}
+  .grande{padding:4%}
+  .grande img{width:100%;height:auto}
+  .minis{display:flex;gap:12px}
+  .minis button{width:88px;height:88px;padding:6px;border:0;border-radius:16px;cursor:pointer}
+  .minis button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--color-text)}
+  .pie{font-size:.92rem}
+  .compra{display:grid;gap:20px}
+  .precio strong{font-size:2.3rem;letter-spacing:-.03em}
+  .agregar{display:flex;flex-wrap:wrap;gap:12px}
+  .agregar .boton{flex:1;min-width:190px}
+  dl{margin-top:10px}
+  dl div{display:grid;grid-template-columns:130px 1fr;gap:16px;padding:13px 0;border-top:1px solid var(--linea)}
+  dt{font-weight:600}
+  dd{color:var(--color-text-secondary)}
+  .contenido-caja{margin-top:clamp(64px,9vw,120px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:start}
+  .contenido-caja > div{display:grid;gap:26px}
+  .contenido-caja h2{font-size:clamp(1.9rem,3.2vw,2.7rem)}
+  .contenido-caja ul{list-style:none}
+  .contenido-caja li{display:grid;gap:3px;padding:16px 0;border-top:1px solid var(--linea)}
+  @media (max-width:860px){.producto,.contenido-caja{grid-template-columns:minmax(0,1fr)}.galeria{position:static}}
+</style>

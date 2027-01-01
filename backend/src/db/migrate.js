@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { query, exec, getDriver, closePool } from './pool.js';
 import { config } from '../config.js';
 import { seedPlans } from './seedPlans.js';
+import { seedStore } from './seedStore.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -40,11 +41,12 @@ async function main(){
 
   console.log('[migrate] Esquema aplicado.');
   await seedPlans();
-  console.log('[migrate] Planes sembrados.');
+  await seedStore();
+  console.log('[migrate] Planes y tienda sembrados.');
 
   // Promueve a administrador los correos configurados (si ya tienen cuenta).
   for (const email of config.adminEmails){
-    const r = await query(`UPDATE users SET is_admin=1 WHERE email_normalized=?`, [email]);
+    const r = await query(`UPDATE users SET is_admin=1 WHERE email_normalized=? AND email_verified=1`, [email]);
     if (r.rowCount) console.log(`[migrate] Admin concedido a ${email}`);
   }
 

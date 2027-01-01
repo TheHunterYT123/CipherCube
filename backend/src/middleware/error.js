@@ -10,7 +10,7 @@ export function notFound(req, res){
 export function errorHandler(err, req, res, next){
   const status = err.status || 500;
   if (status >= 500) console.error('[error]', err);
-  res.status(status).json({ error: status >= 500 ? 'Error interno del servidor.' : err.message });
+  res.status(status).json({ error: status >= 500 && !err.expose ? 'Error interno del servidor.' : err.message, ...(err.code === 'PRICE_CHANGED' && { code: err.code, quote: err.quote }) });
 }
 
 /** Envoltura para handlers async: enruta los rechazos al errorHandler. */

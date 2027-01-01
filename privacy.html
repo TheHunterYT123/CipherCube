@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Política de privacidad — CipherCube</title>
+<meta name="description" content="Política de privacidad de CipherCube: qué datos tocamos, cuáles nunca salen de tu dispositivo y cómo se procesan los pagos.">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<script>
+(function(){
+  try{
+    var stored = localStorage.getItem('ciphercube-theme');
+    var theme = (stored === 'light' || stored === 'dark') ? stored
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+  } catch(_){ document.documentElement.setAttribute('data-theme','light'); }
+})();
+</script>
+<style>
+  :root{ --bg:#ffffff; --fg:#0a0a0a; --muted:#5c5c5c; --line:#e6e6e6; --card:#f7f7f7; }
+  [data-theme="dark"]{ --bg:#0d0d0d; --fg:#f2f2f2; --muted:#9a9a9a; --line:#242424; --card:#171717; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--fg);
+        font:16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing:antialiased; }
+  main{ max-width:720px; margin:0 auto; padding:32px 20px 64px; }
+  h1{ font-size:1.6rem; margin:8px 0 4px; }
+  h2{ font-size:1.15rem; margin:32px 0 8px; }
+  p, li{ color:var(--fg); }
+  .muted{ color:var(--muted); font-size:.9rem; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:16px 0; }
+  table{ border-collapse:collapse; width:100%; margin:12px 0; font-size:.92rem; }
+  th, td{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th{ color:var(--muted); font-weight:600; }
+  a{ color:inherit; }
+  .back{ display:inline-block; margin-bottom:16px; text-decoration:none; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./index.html">← Volver a CipherCube</a>
+  <h1>Política de privacidad</h1>
+  <p class="muted">Última actualización: 6 de julio de 2026</p>
+
+  <div class="card">
+    <b>Resumen en una línea:</b> tus secretos se cifran y descifran solo en tu dispositivo y nunca
+    los vemos; lo único que guardamos en servidores es tu cuenta (correo, plan y compras) si decides crearla.
+  </div>
+
+  <h2>1. Quiénes somos</h2>
+  <p>CipherCube es una aplicación para cifrar secretos (contraseñas, frases semilla, notas)
+  en patrones de color físicos e imprimibles. Responsable del servicio y contacto de privacidad:
+  <a href="mailto:thehunter9856@gmail.com">thehunter9856@gmail.com</a>.</p>
+
+  <h2>2. Lo que NUNCA sale de tu dispositivo</h2>
+  <ul>
+    <li><b>Tu frase maestra.</b> Nunca se transmite ni se guarda en ningún servidor.</li>
+    <li><b>El contenido de tus secretos</b> (el texto que cifras). Todo el cifrado
+      (AES-256-GCM, PBKDF2-SHA256/Argon2id, Reed-Solomon, Shamir) ocurre localmente en tu navegador o app.</li>
+    <li><b>Las imágenes de la cámara.</b> El escaneo de cubos se procesa en tu dispositivo en tiempo real;
+      no se sube ningún fotograma a internet.</li>
+    <li><b>El historial de cubos.</b> Se guarda solo en el almacenamiento local de tu dispositivo
+      (localStorage) y contiene únicamente metadatos (nombre, fecha, tamaño) — jamás la frase ni el secreto.</li>
+  </ul>
+
+  <h2>3. Datos que sí tratamos (solo si creas una cuenta)</h2>
+  <p>La cuenta es opcional: sirve para gestionar tu plan y tus compras. Si te registras, guardamos:</p>
+  <table>
+    <tr><th>Dato</th><th>Para qué</th></tr>
+    <tr><td>Correo electrónico</td><td>Identificarte, verificar la cuenta y avisos de seguridad.</td></tr>
+    <tr><td>Nombre para mostrar (opcional)</td><td>Personalizar tu perfil.</td></tr>
+    <tr><td>Contraseña</td><td>Se guarda únicamente como hash (bcrypt); no podemos leerla.</td></tr>
+    <tr><td>Plan contratado y fechas</td><td>Activar las funciones de tu plan.</td></tr>
+    <tr><td>Registros de compra</td><td>Confirmar pagos y atender reclamaciones. No guardamos números de tarjeta.</td></tr>
+    <tr><td>Secreto 2FA (si lo activas)</td><td>Verificación en dos pasos de tu cuenta.</td></tr>
+    <tr><td>Registros de seguridad (auditoría)</td><td>Fecha, evento y dirección IP de acciones como inicio de sesión,
+      para detectar accesos indebidos.</td></tr>
+  </table>
+
+  <h2>4. Pagos</h2>
+  <p>Los pagos se procesan a través de proveedores externos: <b>Stripe</b>, <b>PayPal</b> y/o
+  <b>MercadoPago</b>. Tu información de tarjeta o cuenta bancaria la recibe directamente el proveedor
+  elegido bajo su propia política de privacidad; nosotros solo recibimos la confirmación del pago
+  (importe, plan y un identificador de transacción).</p>
+
+  <h2>5. Permisos de la app</h2>
+  <ul>
+    <li><b>Cámara:</b> se usa exclusivamente para escanear cubos CipherCube y descifrarlos en tu
+      dispositivo. Puedes revocar el permiso en cualquier momento desde los ajustes del sistema;
+      la app seguirá funcionando (podrás subir imágenes en su lugar).</li>
+  </ul>
+
+  <h2>6. Lo que NO hacemos</h2>
+  <ul>
+    <li>No vendemos ni compartimos tus datos con terceros con fines publicitarios.</li>
+    <li>No usamos rastreadores de publicidad ni análisis de terceros.</li>
+    <li>No accedemos a tus contactos, ubicación, micrófono. Solo abrimos las imágenes que tú elijas para leer un cubo.</li>
+  </ul>
+
+  <h2>7. Conservación y eliminación</h2>
+  <p>Conservamos los datos de tu cuenta mientras esté activa. Puedes solicitar la eliminación de tu
+  cuenta y sus datos escribiendo a
+  <a href="mailto:thehunter9856@gmail.com">thehunter9856@gmail.com</a>; la atenderemos en un plazo
+  máximo de 30 días. Los registros de pago pueden conservarse el tiempo exigido por obligaciones
+  fiscales. Los datos locales (historial, tema, sesión) los borras tú desde la propia app o
+  limpiando los datos del navegador/app.</p>
+
+  <h2>8. Seguridad</h2>
+  <p>Las comunicaciones con el servidor van cifradas por HTTPS. Las contraseñas se almacenan con
+  hash bcrypt y las sesiones usan tokens de corta duración. Aún así, ningún sistema es infalible:
+  usa una contraseña única y activa la verificación en dos pasos.</p>
+
+  <h2>9. Menores</h2>
+  <p>CipherCube no está dirigida a menores de 13 años y no recopilamos deliberadamente datos de menores.</p>
+
+  <h2>10. Cambios a esta política</h2>
+  <p>Si cambiamos esta política de forma sustancial, lo anunciaremos en la app y actualizaremos la
+  fecha de esta página.</p>
+
+  <h2>11. Contacto</h2>
+  <p>Dudas o solicitudes sobre privacidad:
+  <a href="mailto:thehunter9856@gmail.com">thehunter9856@gmail.com</a></p>
+</main>
+</body>
+</html>

@@ -1,0 +1,16 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Tu pedido | CipherCube" privada>
+  <div class="contenido interior pedido"><div class="cargando" role="status" aria-label="Consultando tu pedido"></div></div>
+</Base>
+<script>
+  import { initPedido } from '../../scripts/tienda.js';
+  initPedido();
+</script>
+<style is:global>
+  .pedido{max-width:820px}
+  .pedido .vista{display:grid;gap:26px}
+  .pedido .detalle{padding:clamp(20px,3vw,32px);display:grid;gap:24px}
+  .pedido .acciones{display:flex;flex-wrap:wrap;gap:12px}
+</style>

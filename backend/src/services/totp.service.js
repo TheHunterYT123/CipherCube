@@ -55,8 +55,8 @@ export async function consumeRecoveryCode(userId, code){
     [userId, hash]
   );
   if (!rows.length) return false;
-  await query(`UPDATE totp_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=?`, [rows[0].id]);
-  return true;
+  const r = await query(`UPDATE totp_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL`, [rows[0].id]);
+  return r.rowCount === 1; // dos intentos a la vez: solo gana uno
 }
 
 export async function deleteRecoveryCodes(userId){

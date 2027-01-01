@@ -1,0 +1,12 @@
+---
+import Acceso from '../../components/Acceso.astro';
+---
+<Acceso title="Contraseña nueva" titulo="Elige una contraseña nueva" texto="Al guardarla se cerrarán las sesiones abiertas en otros dispositivos.">
+  <form class="acceso">
+    <div class="campo"><label for="password">Contraseña nueva</label><input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="200"><small>Mínimo 8 caracteres.</small></div>
+    <p class="aviso" role="alert" tabindex="-1" hidden></p>
+    <button class="boton ancho" type="submit">Guardar contraseña</button>
+  </form>
+  <p><a href={`${import.meta.env.BASE_URL}recuperar/`}>Pedir otro enlace</a></p>
+</Acceso>
+<script>import { initRestablecer } from '../../scripts/cuenta.js'; initRestablecer();</script>

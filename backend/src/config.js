@@ -17,20 +17,30 @@ function req(name, fallback){
   return v;
 }
 
+/** Secreto de firma: en producción debe definirse a mano, ser largo y no ser el de ejemplo. */
+function secret(name, devValue){
+  const v = process.env[name];
+  if (!isProd) return v || devValue;
+  if (!v || v.length < 32 || /cambia_esto|change_me/.test(v)) throw new Error(`${name} debe ser un valor propio, aleatorio y de al menos 32 caracteres.`);
+  return v;
+}
+
 function list(name, fallback){
-  return req(name, fallback).split(',').map(s => s.trim()).filter(Boolean);
+  return (process.env[name] ?? fallback).split(',').map(s => s.trim()).filter(Boolean);
 }
 
 export const config = {
   isProd,
   port: parseInt(req('PORT', '4000'), 10),
-  corsOrigins: list('CORS_ORIGINS', 'http://localhost:8643'),
-  frontendUrl: req('FRONTEND_URL', 'http://localhost:8643'),
-  publicBackendUrl: req('PUBLIC_BACKEND_URL', 'http://localhost:4000'),
+  // Web comercial (tienda y cuenta). La app sigue siendo FRONTEND_URL.
+  webUrl: req('WEB_URL', isProd ? undefined : 'http://localhost:4321'),
+  corsOrigins: [...new Set([...list('CORS_ORIGINS', 'http://localhost:8643'), process.env.WEB_URL || (isProd ? '' : 'http://localhost:4321')].filter(Boolean))],
+  frontendUrl: req('FRONTEND_URL', isProd ? undefined : 'http://localhost:8643'),
+  publicBackendUrl: req('PUBLIC_BACKEND_URL', isProd ? undefined : 'http://localhost:4000'),
 
-  // Correos que se promueven a administrador al registrarse (en minúsculas).
+  // Correos que pasan a administrador al VERIFICAR su correo (en minúsculas).
   // El acceso al panel se valida SIEMPRE contra users.is_admin en la BD.
-  adminEmails: list('ADMIN_EMAILS', 'thehunter9856@gmail.com').map(s => s.toLowerCase()),
+  adminEmails: list('ADMIN_EMAILS', '').map(s => s.toLowerCase()),
 
   db: {
     connectionString: process.env.DATABASE_URL || undefined,
@@ -43,8 +53,8 @@ export const config = {
   },
 
   jwt: {
-    accessSecret: req('JWT_ACCESS_SECRET', 'dev_access_secret_change_me'),
-    refreshSecret: req('JWT_REFRESH_SECRET', 'dev_refresh_secret_change_me'),
+    accessSecret: secret('JWT_ACCESS_SECRET', 'dev_access_secret_change_me'),
+    refreshSecret: secret('JWT_REFRESH_SECRET', 'dev_refresh_secret_change_me'),
     accessTtl: parseInt(req('ACCESS_TOKEN_TTL', '900'), 10),          // segundos
     refreshTtlDays: parseInt(req('REFRESH_TOKEN_TTL_DAYS', '30'), 10),
   },
@@ -58,14 +68,30 @@ export const config = {
     clientId: process.env.PAYPAL_CLIENT_ID || '',
     clientSecret: process.env.PAYPAL_CLIENT_SECRET || '',
     env: process.env.PAYPAL_ENV || 'sandbox',
+    webhookId: process.env.PAYPAL_WEBHOOK_ID || '',
+    apiBase: process.env.PAYPAL_API_BASE || (process.env.PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com'),
   },
   mercadopago: {
     accessToken: process.env.MERCADOPAGO_ACCESS_TOKEN || '',
+    webhookSecret: process.env.MERCADOPAGO_WEBHOOK_SECRET || '',
+    apiBase: process.env.MERCADOPAGO_API_BASE || 'https://api.mercadopago.com',
   },
 
   prices: {
     usd: { plus: process.env.PRICE_PLUS_USD || '4.99', boveda: process.env.PRICE_BOVEDA_USD || '9.99' },
     mxn: { plus: process.env.PRICE_PLUS_MXN || '99', boveda: process.env.PRICE_BOVEDA_MXN || '199' },
+  },
+
+  /* Tienda. El kit se crea en la base de datos la primera vez con estos valores; después
+     mandan los del panel. Dinero SIEMPRE en centavos enteros. */
+  store: {
+    open: process.env.STORE_OPEN === 'true',
+    kitPriceCents: Math.round(parseFloat(process.env.KIT_PRICE_MXN || '1500') * 100),
+    kitStock: parseInt(process.env.KIT_STOCK || '0', 10),
+    shippingCents: Math.round(parseFloat(process.env.SHIPPING_MXN || '0') * 100),
+    maxQty: parseInt(process.env.KIT_MAX_QTY || '5', 10),
+    // Cupones iniciales: CODIGO:porcentaje[:usos máximos], separados por comas.
+    coupons: list('COUPONS', ''),
   },
 
   // Correo saliente (verificación de cuenta). Si no hay SMTP, en desarrollo el
@@ -87,11 +113,13 @@ export function smtpConfigured(){
   return !!(config.smtp.host && config.smtp.user && config.smtp.pass);
 }
 
+const real = v => !!v && !/xxx/.test(v); // los valores de ejemplo no cuentan
+
 /** ¿Está configurado un proveedor de pago concreto? Sirve para no exponer
  * métodos de pago a medio configurar en el frontend. */
 export function providerConfigured(name){
-  if (name === 'stripe') return !!config.stripe.secretKey;
-  if (name === 'paypal') return !!(config.paypal.clientId && config.paypal.clientSecret);
-  if (name === 'mercadopago') return !!config.mercadopago.accessToken;
+  if (name === 'stripe') return real(config.stripe.secretKey);
+  if (name === 'paypal') return real(config.paypal.clientId) && real(config.paypal.clientSecret);
+  if (name === 'mercadopago') return real(config.mercadopago.accessToken);
   return false;
 }

@@ -1,0 +1,17 @@
+---
+import { VIDEOS } from '../data/videos.js';
+const { id } = Astro.props, v = VIDEOS[id], base = import.meta.env.BASE_URL;
+---
+<figure class="video">
+  {v.src
+    ? <video controls playsinline preload="none" poster={v.poster ? `${base}videos/${v.poster}` : undefined} aria-label={v.titulo}><source src={`${base}videos/${v.src}`} type="video/mp4"></video>
+    : <div class="reserva"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="M20 16.5v15l12-7.5z"/></svg><strong>{v.titulo}</strong><span>Video en preparación</span></div>}
+</figure>
+<style>
+  .video{aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:var(--color-surface-2)}
+  video{width:100%;height:100%;object-fit:cover}
+  .reserva{height:100%;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;padding:20px;box-shadow:inset 0 0 0 1px var(--linea);border-radius:20px}
+  .reserva svg{width:54px;fill:none;stroke:currentColor;stroke-width:1.6;margin-bottom:8px}
+  .reserva path{fill:currentColor;stroke:none}
+  .reserva span{color:var(--color-text-secondary);font-size:.95rem}
+</style>

@@ -1,0 +1,21 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Administrar | CipherCube" privada>
+  <div class="contenido interior admin"><div class="cargando" role="status" aria-label="Cargando"></div></div>
+</Base>
+<script>import { initAdmin } from '../../scripts/admin.js'; initAdmin();</script>
+<style is:global>
+  .admin{display:grid;gap:34px}
+  .admin .cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 28px}
+  .admin .cifras div{border-top:1px solid var(--linea);padding:16px 0;display:grid}
+  .admin .cifras strong{font-size:1.9rem;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .admin form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .admin form .campo{width:170px}
+  .admin form .aviso{width:100%}
+  .admin h2{font-size:1.5rem}
+  .admin details{border-top:1px solid var(--linea)}
+  .admin summary{display:flex;flex-wrap:wrap;gap:6px 24px;padding:16px 0;cursor:pointer;align-items:baseline}
+  .admin summary span:last-child{margin-left:auto;font-weight:600}
+  .admin .dentro{display:grid;gap:14px;padding:4px 0 26px}
+</style>

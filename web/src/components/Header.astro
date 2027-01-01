@@ -1,0 +1,86 @@
+---
+import logoNegro from '../../../assets/logo-black.png';
+import logoBlanco from '../../../assets/logo-white.png';
+import { APP_URL } from '../config.js';
+const b = import.meta.env.BASE_URL;
+const enlaces = [['Cómo funciona', `${b}#como-funciona`], ['Capacidad', `${b}#capacidad`], ['Seguridad', `${b}#seguridad`], ['El kit', `${b}kit/`], ['Preguntas', `${b}#preguntas`]];
+---
+<header class="barra">
+  <div class="contenido fila">
+    <a class="marca" href={b} aria-label="CipherCube, inicio">
+      <img class="claro-solo" src={logoNegro.src} width="25" height="28" alt="">
+      <img class="oscuro-solo" src={logoBlanco.src} width="25" height="28" alt="">
+      <span>CipherCube</span>
+    </a>
+    <nav id="menu" aria-label="Principal">
+      {enlaces.map(([t, h]) => <a href={h}>{t}</a>)}
+      <a class="solo-menu" href={APP_URL}>Abrir aplicación</a>
+    </nav>
+    <div class="iconos">
+      <button class="icono tema" type="button" aria-label="Cambiar entre tema claro y oscuro">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <a class="icono" href={`${b}cuenta/`} aria-label="Mi cuenta">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5"/></svg>
+      </a>
+      <a class="icono carro" href={`${b}carrito/`} aria-label="Carrito">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>
+        <span class="cuenta" hidden></span>
+      </a>
+      <button class="icono abre" type="button" aria-label="Menú" aria-expanded="false" aria-controls="menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg>
+      </button>
+    </div>
+    <a class="boton chico app" href={APP_URL}>Abrir aplicación</a>
+  </div>
+</header>
+
+<script>
+  import { onCart } from '../scripts/carrito.js';
+  const bar = document.querySelector('.barra')!, menu = bar.querySelector('.abre')!;
+  bar.querySelector('.tema')!.addEventListener('click', () => {
+    const root = document.documentElement, next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    const apply = () => {
+      root.dataset.theme = next;
+      try { localStorage.setItem('ciphercube-theme', next); } catch { /* modo privado */ }
+      document.dispatchEvent(new CustomEvent('tema'));
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) apply();
+    else if (document.startViewTransition) document.startViewTransition(apply);
+    else { root.classList.add('cambiando-tema'); apply(); setTimeout(() => root.classList.remove('cambiando-tema'), 600); }
+  });
+  // Safari en iPhone solo aplica :active si hay un oyente táctil.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+  const toggle = (open: boolean) => { bar.classList.toggle('abierta', open); menu.setAttribute('aria-expanded', String(open)); };
+  menu.addEventListener('click', () => toggle(!bar.classList.contains('abierta')));
+  bar.querySelector('nav')!.addEventListener('click', e => { if ((e.target as Element).closest('a')) toggle(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') toggle(false); });
+  const badge = bar.querySelector<HTMLElement>('.cuenta')!, cart = bar.querySelector('.carro')!;
+  onCart((qty: number) => { badge.hidden = !qty; badge.textContent = String(qty); cart.setAttribute('aria-label', qty ? `Carrito, ${qty} ${qty === 1 ? 'kit' : 'kits'}` : 'Carrito'); });
+</script>
+
+<style>
+  .barra{position:sticky;top:0;z-index:30;height:var(--alto-barra);background:color-mix(in srgb,var(--color-bg) 82%,transparent);backdrop-filter:blur(16px)}
+  .fila{height:100%;display:flex;align-items:center;gap:14px}
+  .marca{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;text-decoration:none;margin-right:auto;min-height:44px}
+  nav{display:flex;gap:26px;margin-right:10px}
+  nav a{text-decoration:none;font-size:.96rem;color:var(--color-text-secondary);padding:10px 0;white-space:nowrap}
+  nav a:hover{color:var(--color-text)}
+  .solo-menu{display:none}
+  .iconos{display:flex}
+  .icono{position:relative;width:44px;height:44px;border:0;background:none;cursor:pointer;display:grid;place-items:center;border-radius:11px}
+  .icono{transition:background-color .22s,color .22s}
+  .icono:active{background:var(--color-accent);color:var(--color-on-accent)}
+  @media (hover:hover){.icono:hover{background:var(--color-accent);color:var(--color-on-accent)}}
+  .icono svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .abre{display:none}
+  .cuenta{position:absolute;right:3px;top:3px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#1F6FEB;color:#fff;font-size:.74rem;font-weight:700;line-height:18px;text-align:center}
+  :global([data-theme=dark]) .claro-solo,:global([data-theme=light]) .oscuro-solo{display:none}
+  @media (max-width:1040px){
+    .abre{display:grid}
+    nav{position:absolute;inset:var(--alto-barra) 0 auto;display:none;flex-direction:column;gap:0;margin:0;padding:8px var(--margen) 20px;background:var(--color-bg);box-shadow:0 20px 30px rgb(0 0 0/.14)}
+    .abierta nav{display:flex}
+    nav a{padding:13px 0;font-size:1.08rem;color:var(--color-text);border-bottom:1px solid var(--linea)}
+  }
+  @media (max-width:640px){.app{display:none}.solo-menu{display:block}.fila{gap:4px}}
+</style>

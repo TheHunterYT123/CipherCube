@@ -1,0 +1,15 @@
+---
+import Base from '../layouts/Base.astro';
+const { title, titulo, texto } = Astro.props;
+---
+<Base title={`${title} | CipherCube`} privada>
+  <div class="contenido interior"><div class="caja panel"><h1>{titulo}</h1>{texto && <p class="suave">{texto}</p>}<slot /></div></div>
+</Base>
+<style>
+  .caja{max-width:460px;margin-inline:auto;padding:clamp(24px,5vw,44px);display:grid;gap:18px}
+  h1{font-size:2rem}
+</style>
+<style is:global>
+  .acceso{display:grid;gap:18px}
+  .acceso + p,.acceso ~ p{font-size:.98rem}
+</style>

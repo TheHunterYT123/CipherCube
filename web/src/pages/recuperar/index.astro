@@ -1,0 +1,12 @@
+---
+import Acceso from '../../components/Acceso.astro';
+---
+<Acceso title="Recuperar contraseña" titulo="Recupera tu contraseña" texto="Te enviaremos un enlace para elegir una nueva. Es la contraseña de tu cuenta: la frase de un cubo no se puede recuperar.">
+  <form class="acceso">
+    <div class="campo"><label for="email">Correo</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+    <p class="aviso" role="alert" tabindex="-1" hidden></p>
+    <button class="boton ancho" type="submit">Enviar enlace</button>
+  </form>
+  <p><a href={`${import.meta.env.BASE_URL}entrar/`}>Volver a iniciar sesión</a></p>
+</Acceso>
+<script>import { initRecuperar } from '../../scripts/cuenta.js'; initRecuperar();</script>

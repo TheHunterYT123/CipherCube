@@ -1,0 +1,66 @@
+---
+import Base from '../../layouts/Base.astro';
+const b = import.meta.env.BASE_URL;
+const estados = ['Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas', 'Chihuahua', 'Ciudad de México', 'Coahuila', 'Colima', 'Durango', 'Estado de México', 'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit', 'Nuevo León', 'Oaxaca', 'Puebla', 'Querétaro', 'Quintana Roo', 'San Luis Potosí', 'Sinaloa', 'Sonora', 'Tabasco', 'Tamaulipas', 'Tlaxcala', 'Veracruz', 'Yucatán', 'Zacatecas'];
+---
+<Base title="Envío y pago | CipherCube" privada>
+  <div class="contenido interior">
+    <h1>Envío y pago</h1>
+    <form class="pago">
+      <div class="datos">
+        <p class="aviso sesion">¿Ya tienes cuenta? <a href={`${b}entrar/?volver=${b}pago/`}>Inicia sesión</a> para ver el pedido en tu historial. También puedes comprar sin cuenta.</p>
+        <fieldset>
+          <legend>Contacto</legend>
+          <div class="campo"><label for="email">Correo</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"><small>Ahí te avisamos del pago y del envío.</small></div>
+          <div class="campo"><label for="phone">Teléfono</label><input id="phone" name="phone" type="tel" autocomplete="tel" required maxlength="20"><small>10 dígitos. Lo usa la paquetería.</small></div>
+        </fieldset>
+        <fieldset>
+          <legend>Dirección en México</legend>
+          <div class="campo todo"><label for="name">Quién recibe</label><input id="name" name="name" autocomplete="name" required maxlength="120"></div>
+          <div class="campo"><label for="street">Calle</label><input id="street" name="street" autocomplete="address-line1" required maxlength="120"></div>
+          <div class="campo"><label for="number">Número exterior e interior</label><input id="number" name="number" required maxlength="30"></div>
+          <div class="campo"><label for="neighborhood">Colonia</label><input id="neighborhood" name="neighborhood" autocomplete="address-level3" required maxlength="120"></div>
+          <div class="campo"><label for="zip">Código postal</label><input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" required pattern="[0-9]{5}" maxlength="5" title="5 dígitos"></div>
+          <div class="campo"><label for="city">Ciudad, municipio o alcaldía</label><input id="city" name="city" autocomplete="address-level2" required maxlength="120"></div>
+          <div class="campo"><label for="state">Estado</label><select id="state" name="state" autocomplete="address-level1" required><option value="">Elige uno</option>{estados.map(e => <option>{e}</option>)}</select></div>
+          <div class="campo todo"><label for="notes">Referencias (opcional)</label><input id="notes" name="notes" maxlength="200"></div>
+        </fieldset>
+        <fieldset class="metodos">
+          <legend>Método de pago</legend>
+          <label class="metodo"><input type="radio" name="provider" value="mercadopago" required><span><strong>Mercado Pago</strong><small class="suave">Tarjeta, transferencia o efectivo</small></span></label>
+          <label class="metodo"><input type="radio" name="provider" value="paypal"><span><strong>PayPal</strong><small class="suave">Saldo o tarjeta guardada</small></span></label>
+          <p class="suave todo">Pagas en la página del proveedor. CipherCube no recibe ni guarda los datos de tu tarjeta.</p>
+        </fieldset>
+      </div>
+      <aside class="panel">
+        <h2>Tu pedido</h2>
+        <div class="totales" aria-live="polite"></div>
+        <label class="casilla"><input type="checkbox" name="terms" required><span>Acepto los <a href={`${b}legal/terminos/`} target="_blank">términos</a> y la <a href={`${b}legal/devoluciones/`} target="_blank">política de devoluciones</a>.</span></label>
+        <p class="aviso" role="alert" tabindex="-1" hidden></p>
+        <button class="boton ancho" type="submit">Ir a pagar</button>
+        <p class="aviso estado" role="status" hidden></p>
+      </aside>
+    </form>
+  </div>
+</Base>
+<script>
+  import { initPago } from '../../scripts/tienda.js';
+  initPago();
+</script>
+<style>
+  h1{margin-bottom:34px}
+  .pago{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(28px,5vw,64px);align-items:start}
+  .datos{display:grid;gap:36px}
+  fieldset{border:0;display:grid;grid-template-columns:1fr 1fr;gap:18px;min-width:0}
+  legend{font-size:1.4rem;font-weight:700;letter-spacing:-.02em;margin-bottom:16px}
+  .todo{grid-column:1/-1}
+  .metodo{display:flex;gap:14px;align-items:center;padding:16px 18px;border-radius:14px;cursor:pointer;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--color-text) 28%,transparent)}
+  .metodo:has(:checked){box-shadow:inset 0 0 0 2px var(--color-text)}
+  .metodo:has(:disabled){opacity:.5;cursor:default}
+  .metodo input{width:20px;height:20px;accent-color:var(--color-accent)}
+  .metodo span{display:grid}
+  aside{padding:clamp(20px,2.6vw,32px);display:grid;gap:20px;position:sticky;top:calc(var(--alto-barra) + 20px)}
+  aside h2{font-size:1.5rem}
+  @media (max-width:860px){.pago{grid-template-columns:minmax(0,1fr)}aside{position:static}}
+  @media (max-width:560px){fieldset{grid-template-columns:minmax(0,1fr)}}
+</style>

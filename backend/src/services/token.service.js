@@ -29,7 +29,10 @@ export function signAccessToken(user){
 }
 
 export function verifyAccessToken(token){
-  return jwt.verify(token, config.jwt.accessSecret);
+  const payload = jwt.verify(token, config.jwt.accessSecret);
+  // El desafío 2FA va firmado con la misma clave: sin esto, la contraseña sola bastaba para entrar.
+  if (payload.scope) throw new Error('No es un token de acceso.');
+  return payload;
 }
 
 /* ---- Desafío de segundo factor ----
@@ -82,9 +85,9 @@ export async function consumeRefreshToken(raw){
 
 export async function revokeRefreshToken(raw){
   const tokenHash = sha256(raw);
-  await query(`UPDATE refresh_sessions SET revoked_at=datetime('now') WHERE token_hash=? AND revoked_at IS NULL`, [tokenHash]);
+  await query(`UPDATE refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL`, [tokenHash]);
 }
 
 export async function revokeAllForUser(userId){
-  await query(`UPDATE refresh_sessions SET revoked_at=datetime('now') WHERE user_id=? AND revoked_at IS NULL`, [userId]);
+  await query(`UPDATE refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL`, [userId]);
 }

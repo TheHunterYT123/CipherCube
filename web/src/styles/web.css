@@ -1,0 +1,100 @@
+/* Web comercial. Colores: css/theme.css de la app. Aquí solo escala, ritmo y componentes. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+  --margen:clamp(20px,5vw,72px);
+  --ancho:1240px;
+  --alto-barra:60px;
+  --panel:color-mix(in srgb,#fff 78%,transparent);
+  --linea:color-mix(in srgb,var(--color-text) 13%,transparent);
+  --ok:#00734F;
+}
+:root,[data-theme=light]{color-scheme:light;--color-bg:#F1F2F5;--color-surface:#E8EAEE;--color-surface-2:#E1E3E8;--color-text-secondary:#575A61}
+[data-theme=dark]{color-scheme:dark;--color-bg:#121317;--color-surface:#1D1F25;--color-surface-2:#272A31;--color-text-secondary:#B2B5BD;--panel:color-mix(in srgb,#1D1F25 80%,transparent);--ok:#4CC9A0}
+html{font-family:var(--font);background:var(--color-bg);color:var(--color-text);-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:calc(var(--alto-barra) + 16px)}
+body{line-height:1.55;font-size:17px;-webkit-font-smoothing:antialiased;min-height:100svh;display:flex;flex-direction:column}
+main{flex:1}
+img,canvas,video{display:block;max-width:100%}
+img,canvas,video,svg,picture{user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+img{height:auto}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--color-text);outline-offset:3px;border-radius:6px}
+::selection{background:var(--color-text);color:var(--color-bg)}
+[hidden]{display:none!important}
+
+h1,h2,h3{letter-spacing:-.03em;line-height:1.06;font-weight:700;text-wrap:balance}
+h1{font-size:clamp(2.6rem,5.4vw,4.9rem)}
+h2{font-size:clamp(2.1rem,4.2vw,3.6rem)}
+h3{font-size:1.25rem;letter-spacing:-.015em;line-height:1.25}
+.entrada{font-size:clamp(1.08rem,1.5vw,1.3rem);line-height:1.5;color:var(--color-text-secondary);text-wrap:pretty}
+.suave{color:var(--color-text-secondary)}
+.contenido{width:100%;max-width:calc(var(--ancho) + 2*var(--margen));margin-inline:auto;padding-inline:var(--margen)}
+.seccion{padding-block:clamp(72px,10vw,136px)}
+.cabeza{display:grid;gap:18px;max-width:760px;margin-bottom:clamp(36px,5vw,64px)}
+.solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.panel{background:var(--panel);border-radius:24px;box-shadow:inset 0 0 0 1px var(--linea)}
+
+.boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border:0;border-radius:13px;font-weight:600;font-size:1rem;text-decoration:none;cursor:pointer;white-space:nowrap;background:var(--color-accent);color:var(--color-on-accent);box-shadow:inset 0 0 0 1.5px var(--color-accent);transition:background-color .22s,color .22s,box-shadow .22s,transform .1s}
+.boton:active{transform:scale(.98)}
+.boton:disabled{opacity:.45;cursor:default;transform:none}
+.boton.claro{background:transparent;color:var(--color-text);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--color-text) 30%,transparent)}
+/* Al pasar el cursor o presionar, los botones toman el color opuesto. */
+.boton:not(:disabled):active{background:var(--color-on-accent);color:var(--color-accent)}
+.boton.claro:not(:disabled):active{background:var(--color-accent);color:var(--color-on-accent);box-shadow:inset 0 0 0 1.5px var(--color-accent)}
+:is(.segmentos button,.cantidad button){transition:background-color .22s,color .22s}
+:is(.segmentos button,.cantidad button):not(:disabled):active{background:var(--color-accent);color:var(--color-on-accent)}
+@media (hover:hover){
+  .boton:not(:disabled):hover{background:var(--color-on-accent);color:var(--color-accent)}
+  .boton.claro:not(:disabled):hover{background:var(--color-accent);color:var(--color-on-accent);box-shadow:inset 0 0 0 1.5px var(--color-accent)}
+  :is(.segmentos button,.cantidad button):not(:disabled):hover{background:var(--color-accent);color:var(--color-on-accent)}
+}
+.boton.chico{min-height:44px;padding:0 16px;font-size:.95rem;border-radius:11px}
+.boton.ancho{width:100%}
+.boton[aria-busy=true]::before{content:'';width:15px;height:15px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 35%,transparent);border-top-color:currentColor;animation:vuelta .7s linear infinite}
+@keyframes vuelta{to{transform:rotate(1turn)}}
+.enlace{background:none;border:0;padding:10px 0;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+.segmentos{display:flex;background:var(--color-surface-2);border-radius:14px;padding:4px}
+.segmentos button{flex:1;min-height:46px;padding:0 14px;border:0;background:none;border-radius:11px;font-weight:600;cursor:pointer;color:var(--color-text-secondary)}
+.segmentos button[aria-pressed=true],.segmentos button[aria-selected=true]{background:var(--color-pill);color:var(--color-text);box-shadow:var(--shadow-pill)}
+
+/* Formularios */
+.campo{display:grid;gap:7px;align-content:start}
+.campo label,.campo legend{font-weight:600;font-size:.95rem}
+.campo input,.campo select,.campo textarea{width:100%;min-height:48px;padding:11px 14px;border:0;border-radius:12px;background:var(--color-pill);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--color-text) 28%,transparent);font-size:1rem}
+[data-theme=dark] .campo :is(input,select,textarea){background:var(--color-surface-2)}
+.campo :is(input,select,textarea):focus{outline:2px solid var(--color-text);outline-offset:0}
+.campo [aria-invalid=true]{box-shadow:inset 0 0 0 2px var(--color-danger)}
+.campo small{color:var(--color-text-secondary);font-size:.9rem}
+.aviso{border-radius:12px;padding:12px 16px;background:var(--color-surface-2);font-size:.98rem}
+.aviso.mal{background:var(--color-danger-bg);box-shadow:inset 0 0 0 1px var(--color-danger)}
+.aviso.bien{box-shadow:inset 0 0 0 1px var(--ok)}
+.casilla{display:flex;gap:12px;align-items:flex-start;font-size:.97rem}
+.casilla input{width:22px;height:22px;flex:none;accent-color:var(--color-accent);margin-top:1px}
+
+/* Selector de cantidad */
+.cantidad{display:inline-flex;align-items:center;border-radius:13px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--color-text) 30%,transparent)}
+.cantidad button{width:46px;height:48px;border:0;background:none;font-size:1.3rem;cursor:pointer}
+.cantidad button:disabled{opacity:.35;cursor:default}
+.cantidad output{min-width:28px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+
+/* Páginas interiores */
+.interior{padding-block:clamp(36px,6vw,80px) clamp(72px,9vw,120px)}
+.interior h1{font-size:clamp(2.1rem,4.2vw,3.2rem)}
+.prosa{max-width:68ch;display:grid;gap:14px}
+.prosa h2{font-size:1.45rem;margin-top:22px;letter-spacing:-.02em;line-height:1.25}
+.prosa ul{padding-left:1.2em;display:grid;gap:6px}
+.pendiente{background:#F0E442;color:#0a0a0a;border-radius:4px;padding:0 6px}
+.cargando{min-height:200px;display:grid;place-items:center}
+.cargando::after{content:'';width:34px;height:34px;border-radius:50%;border:3px solid var(--linea);border-top-color:var(--color-text);animation:vuelta .8s linear infinite}
+.totales{display:grid;gap:10px}
+.totales div{display:flex;justify-content:space-between;gap:16px;font-variant-numeric:tabular-nums}
+.totales .total{font-size:1.3rem;font-weight:700;letter-spacing:-.02em;border-top:1px solid var(--linea);padding-top:14px;margin-top:4px}
+
+/* Cambio de tema: fundido. El segundo bloque es para navegadores sin View Transitions. */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.55s;animation-timing-function:ease}
+.cambiando-tema,.cambiando-tema *,.cambiando-tema *::before,.cambiando-tema *::after{transition:background-color .55s,color .55s,border-color .55s,box-shadow .55s,fill .55s,stroke .55s!important}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}html{scroll-behavior:auto}}

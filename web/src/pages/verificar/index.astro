@@ -1,0 +1,8 @@
+---
+import Acceso from '../../components/Acceso.astro';
+---
+<Acceso title="Verificar correo" titulo="Verificar tu correo">
+  <p class="aviso resultado" role="status">Comprobando el enlace…</p>
+  <a class="boton" href={`${import.meta.env.BASE_URL}cuenta/`}>Ir a mi cuenta</a>
+</Acceso>
+<script>import { initVerificar } from '../../scripts/cuenta.js'; initVerificar();</script>

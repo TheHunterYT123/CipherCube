@@ -5,7 +5,7 @@
    ========================================================= */
 import { appState, saveTheme } from './storage.js';
 
-const SCREENS = ['inicio','crear','camara','tienda','perfil'];
+const SCREENS = ['crear','camara','perfil'];
 
 export function showScreen(name){
   SCREENS.forEach(s => document.getElementById('screen-'+s).classList.toggle('hidden', s!==name));

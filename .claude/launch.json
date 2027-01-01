@@ -4,8 +4,34 @@
     {
       "name": "ciphercube-static",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8643"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8643"
+      ],
       "port": 8643
+    },
+    {
+      "name": "ciphercube-backend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "backend",
+        "run",
+        "dev"
+      ],
+      "port": 4000
+    },
+    {
+      "name": "ciphercube-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "run",
+        "dev"
+      ],
+      "port": 4321
     }
   ]
 }

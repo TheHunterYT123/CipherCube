@@ -1,0 +1,49 @@
+---
+import '../../../css/theme.css';
+import '../styles/web.css';
+import Fondo from '../components/Fondo.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { FALTAN } from '../config.js';
+const { title, description, privada = false } = Astro.props;
+const base = import.meta.env.BASE_URL;
+// Mientras no exista el dominio definitivo, ningún buscador debe indexarla.
+const publica = !!import.meta.env.PUBLIC_SITE_URL;
+if (publica && FALTAN.length) throw new Error(`Faltan datos del negocio para publicar: ${FALTAN.map(k => 'PUBLIC_NEGOCIO_' + k.toUpperCase()).join(', ')}`);
+const url = new URL(Astro.url.pathname, Astro.site);
+---
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{title}</title>
+  {description && <meta name="description" content={description}>}
+  <meta name="referrer" content="strict-origin">
+  {(!publica || privada) ? <meta name="robots" content="noindex, nofollow"> : <link rel="canonical" href={url}>}
+  <meta property="og:title" content={title}>
+  {description && <meta property="og:description" content={description}>}
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:image" content={new URL(`${base}cubo/compartir.jpg`, Astro.site)}>
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="32x32" href={`${base}favicon-32.png`}>
+  <slot name="head" />
+  <script is:inline>
+    (function(){var t;try{t=localStorage.getItem('ciphercube-theme')}catch(_){}
+    if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+    document.documentElement.setAttribute('data-theme',t)})();
+  </script>
+</head>
+<body>
+  <a class="saltar" href="#principal">Saltar al contenido</a>
+  <Fondo />
+  <Header />
+  <main id="principal"><slot /></main>
+  <Footer />
+  <style>
+    .saltar{position:fixed;left:12px;top:-60px;z-index:50;background:var(--color-accent);color:var(--color-on-accent);padding:12px 18px;border-radius:11px}
+    .saltar:focus{top:12px}
+  </style>
+</body>
+</html>

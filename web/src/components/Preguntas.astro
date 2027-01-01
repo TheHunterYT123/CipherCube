@@ -1,0 +1,48 @@
+---
+import { PREGUNTAS } from '../data/preguntas.js';
+---
+<section class="seccion" id="preguntas">
+  <div class="contenido caja">
+    <h2>Preguntas frecuentes</h2>
+    <div>{PREGUNTAS.map(([p, r]) => <details><summary>{p}</summary><p class="suave">{r}</p></details>)}</div>
+  </div>
+</section>
+<script>
+  // Una sola respuesta abierta a la vez, con apertura y cierre suaves.
+  const all = [...document.querySelectorAll<HTMLDetailsElement>('#preguntas details')];
+  const running = new Map<HTMLDetailsElement, Animation>();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  function slide(d: HTMLDetailsElement, open: boolean) {
+    const from = d.offsetHeight;
+    running.get(d)?.cancel();
+    if (open) d.open = true;
+    d.classList.toggle('abierta', open);
+    if (still.matches) { d.open = open; return; }
+    const line = d.offsetHeight - d.clientHeight; // los bordes
+    const to = open ? d.scrollHeight + line : d.querySelector('summary')!.offsetHeight + line;
+    const a = d.animate({ height: [from + 'px', to + 'px'] }, { duration: 320, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    running.set(d, a);
+    a.onfinish = () => { d.open = open; running.delete(d); };
+  }
+  for (const d of all) {
+    d.querySelector('summary')!.addEventListener('click', e => {
+      e.preventDefault();
+      const open = !d.classList.contains('abierta');
+      if (open) for (const o of all) if (o !== d && o.classList.contains('abierta')) slide(o, false);
+      slide(d, open);
+    });
+  }
+</script>
+<style>
+  .caja{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1fr);gap:clamp(28px,6vw,88px);align-items:start}
+  h2{font-size:clamp(2rem,3.4vw,2.9rem)}
+  details{border-top:1px solid var(--linea);overflow:hidden}
+  details:last-child{border-bottom:1px solid var(--linea)}
+  summary{list-style:none;cursor:pointer;padding:20px 44px 20px 0;font-weight:600;font-size:1.1rem;letter-spacing:-.01em;position:relative}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:'';position:absolute;right:8px;top:50%;width:9px;height:9px;margin-top:-7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
+  details.abierta summary::after{transform:translateY(5px) rotate(225deg)}
+  details p{padding:0 44px 24px 0;max-width:64ch}
+  @media (max-width:860px){.caja{grid-template-columns:minmax(0,1fr)}}
+</style>

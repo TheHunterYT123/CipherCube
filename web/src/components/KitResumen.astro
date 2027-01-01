@@ -1,0 +1,35 @@
+---
+import { CONTENIDO } from '../data/kit.js';
+import { PRECIO_REFERENCIA } from '../config.js';
+import { money } from '../scripts/api.js';
+const b = import.meta.env.BASE_URL;
+---
+<section class="seccion" id="kit">
+  <div class="contenido kit">
+    <img src={`${b}cubo/separado.webp`} width="1200" height="1200" loading="lazy" alt="Cubo central con sus seis marcos y placas de acrílico separados">
+    <div class="datos">
+      <h2>El kit CipherCube Mini</h2>
+      <p class="entrada">Todo lo que va alrededor de tu secreto. Tú pones el texto, la frase y la impresora.</p>
+      <ul>{CONTENIDO.map(([t]) => <li>{t}</li>)}</ul>
+      <p class="precio"><strong data-precio>{money(PRECIO_REFERENCIA)}</strong> <span class="suave">MXN</span></p>
+      <a class="boton" href={`${b}kit/`}>Ver el kit</a>
+    </div>
+  </div>
+</section>
+<script>
+  import { request, money } from '../scripts/api.js';
+  // El precio de referencia se corrige con el de la tienda al acercarse a esta sección.
+  new IntersectionObserver((e, io) => {
+    if (!e.some(x => x.isIntersecting)) return; io.disconnect();
+    request('GET', '/api/store').then(s => { document.querySelector('#kit [data-precio]')!.textContent = money(s.priceCents); }).catch(() => {});
+  }, { rootMargin: '400px' }).observe(document.querySelector('#kit')!);
+</script>
+<style>
+  .kit{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,64px);align-items:center}
+  img{width:100%;height:auto}
+  .datos{display:grid;gap:20px;justify-items:start}
+  ul{list-style:none;width:100%}
+  li{padding:10px 0;border-top:1px solid var(--linea)}
+  .precio strong{font-size:2rem;letter-spacing:-.03em}
+  @media (max-width:860px){.kit{grid-template-columns:minmax(0,1fr)}}
+</style>

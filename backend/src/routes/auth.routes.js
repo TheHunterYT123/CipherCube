@@ -8,12 +8,13 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/error.js';
 import { requireAuth } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimit.js';
-import { parse, registerSchema, loginSchema } from '../utils/validate.js';
+import { parse, registerSchema, loginSchema, forgotSchema, resetSchema } from '../utils/validate.js';
 import { createUser, findByEmail, findById, publicView, recordLogin, markEmailVerified } from '../services/user.service.js';
 import { logEvent } from '../services/audit.service.js';
 import { createVerificationToken, consumeVerificationToken } from '../services/emailVerification.service.js';
-import { sendVerificationEmail } from '../services/email.service.js';
-import { verifyPassword } from '../utils/password.js';
+import { sendVerificationEmail, sendResetEmail } from '../services/email.service.js';
+import { createResetToken, resetPassword } from '../services/passwordReset.service.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
   signAccessToken, issueRefreshToken, consumeRefreshToken,
   revokeRefreshToken, effectivePlan,
@@ -28,11 +29,24 @@ function sessionMeta(req){
   return { userAgent: (req.headers['user-agent'] || '').slice(0, 300), ip: req.ip };
 }
 
-async function issueSession(req, user){
+/* La web comercial se identifica con esta cabecera. Para ella el refresh token viaja en una
+   cookie httpOnly (el JavaScript de la página no puede leerlo) y nunca en el cuerpo. Como un
+   sitio ajeno no puede enviar la cabecera sin permiso de CORS, también protege de CSRF. */
+const isWeb = req => req.headers['x-cc-client'] === 'web';
+const COOKIE = 'cc_refresh';
+const cookieOpts = { httpOnly: true, secure: config.isProd, sameSite: 'lax', path: '/api/auth' };
+const refreshFrom = req => (isWeb(req) ? req.cookies?.[COOKIE] : req.body?.refreshToken);
+
+let _dummyHash = null; // iguala el tiempo de respuesta cuando el correo no existe
+const dummyHash = async () => (_dummyHash ||= await hashPassword('no-existe'));
+
+async function issueSession(req, user, res){
   const accessToken = signAccessToken(user);
   const { raw: refreshToken } = await issueRefreshToken(user.id, sessionMeta(req));
+  const web = isWeb(req);
+  if (web) res.cookie(COOKIE, refreshToken, { ...cookieOpts, maxAge: config.jwt.refreshTtlDays * 86400_000 });
   return {
-    accessToken, refreshToken,
+    accessToken, ...(!web && { refreshToken }),
     accessTokenExpiresIn: config.jwt.accessTtl,
     user: { ...publicView(user), plan: effectivePlan(user) },
   };
@@ -47,9 +61,9 @@ router.post('/register', authLimiter, asyncHandler(async (req, res) => {
   // Envía el correo de verificación (no bloquea el registro si el envío falla).
   try{
     const token = await createVerificationToken(user.id);
-    await sendVerificationEmail(user, token);
+    await sendVerificationEmail(user, token, isWeb(req));
   } catch(e){ console.error('[register] No se pudo enviar verificación:', e.message); }
-  const session = await issueSession(req, user);
+  const session = await issueSession(req, user, res);
   res.status(201).json(session);
 }));
 
@@ -62,7 +76,7 @@ router.post('/login', authLimiter, asyncHandler(async (req, res) => {
     await logEvent('login_failed', `Login fallido para ${data.email}`, { userEmail: data.email, ip: req.ip });
     return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
   };
-  if (!user) return invalid();
+  if (!user){ await verifyPassword(data.password, await dummyHash()); return invalid(); }
   const ok = await verifyPassword(data.password, user.password_hash);
   if (!ok) return invalid();
   // Si se exige verificación de correo, bloquea hasta que esté verificado.
@@ -76,7 +90,7 @@ router.post('/login', authLimiter, asyncHandler(async (req, res) => {
   }
   await recordLogin(user.id);
   await logEvent('login', `Inicio de sesión: ${user.email}`, { userId: user.id, userEmail: user.email, ip: req.ip });
-  const session = await issueSession(req, user);
+  const session = await issueSession(req, user, res);
   res.json(session);
 }));
 
@@ -99,13 +113,13 @@ router.post('/2fa', authLimiter, asyncHandler(async (req, res) => {
   }
   await recordLogin(user.id);
   await logEvent('login', `Inicio de sesión (2FA): ${user.email}`, { userId: user.id, userEmail: user.email, ip: req.ip });
-  const session = await issueSession(req, user);
+  const session = await issueSession(req, user, res);
   res.json(session);
 }));
 
 // ---- Refrescar access token ----
 router.post('/refresh', asyncHandler(async (req, res) => {
-  const refreshToken = req.body?.refreshToken;
+  const refreshToken = refreshFrom(req);
   if (!refreshToken) return res.status(401).json({ error: 'Falta el refresh token.' });
   const session = await consumeRefreshToken(refreshToken);
   if (!session) return res.status(401).json({ error: 'Sesión inválida o expirada. Inicia sesión de nuevo.' });
@@ -120,8 +134,9 @@ router.post('/refresh', asyncHandler(async (req, res) => {
 
 // ---- Logout (revoca el refresh token) ----
 router.post('/logout', asyncHandler(async (req, res) => {
-  const refreshToken = req.body?.refreshToken;
+  const refreshToken = refreshFrom(req);
   if (refreshToken) await revokeRefreshToken(refreshToken);
+  if (isWeb(req)) res.clearCookie(COOKIE, cookieOpts);
   res.json({ ok: true });
 }));
 
@@ -143,7 +158,28 @@ router.post('/resend-verification', requireAuth, authLimiter, asyncHandler(async
   if (!user) return res.status(404).json({ error: 'Cuenta no encontrada.' });
   if (user.email_verified) return res.json({ ok: true, alreadyVerified: true });
   const token = await createVerificationToken(user.id);
-  await sendVerificationEmail(user, token);
+  await sendVerificationEmail(user, token, isWeb(req));
+  res.json({ ok: true });
+}));
+
+// ---- Recuperar contraseña: responde igual exista o no la cuenta ----
+router.post('/forgot-password', authLimiter, asyncHandler(async (req, res) => {
+  const { email } = parse(forgotSchema, req.body);
+  res.json({ ok: true }); // antes de buscar: ni el tiempo de respuesta delata si existe
+  try{
+    const user = await findByEmail(email);
+    if (!user) return;
+    await sendResetEmail(user, await createResetToken(user.id));
+    await logEvent('password_changed', `Recuperación solicitada: ${user.email}`, { userId: user.id, userEmail: user.email, ip: req.ip });
+  } catch(e){ console.error('[forgot] No se pudo enviar:', e.message); }
+}));
+
+router.post('/reset-password', authLimiter, asyncHandler(async (req, res) => {
+  const { token, password } = parse(resetSchema, req.body);
+  const userId = await resetPassword(token, await hashPassword(password));
+  if (!userId) return res.status(400).json({ error: 'El enlace ya se usó o caducó. Pide uno nuevo.' });
+  await markEmailVerified(userId); // abrir el enlace prueba que el correo es suyo
+  await logEvent('password_changed', 'Contraseña restablecida por correo', { severity: 'warn', userId, ip: req.ip });
   res.json({ ok: true });
 }));
 

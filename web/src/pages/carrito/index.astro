@@ -1,0 +1,42 @@
+---
+import Base from '../../layouts/Base.astro';
+const b = import.meta.env.BASE_URL;
+---
+<Base title="Carrito | CipherCube" privada>
+  <div class="contenido interior">
+    <h1>Tu carrito</h1>
+    <div class="vacio" hidden><p class="entrada">Todavía no agregas nada.</p><a class="boton" href={`${b}kit/`}>Ver el kit</a></div>
+    <div class="lleno" hidden>
+      <div class="renglon">
+        <img src={`${b}cubo/armado.webp`} width="120" height="120" alt="">
+        <div class="que"><strong>Kit CipherCube Mini</strong><span class="suave" data-unidad></span><button class="enlace" type="button" data-quitar>Quitar</button></div>
+        <div class="cantidad" role="group" aria-label="Cantidad"><button type="button" data-d="-1" aria-label="Quitar uno">−</button><output>1</output><button type="button" data-d="1" aria-label="Agregar uno">+</button></div>
+      </div>
+      <aside class="panel">
+        <h2>Resumen</h2>
+        <form class="cupon"><div class="campo"><label for="cupon">Código de descuento</label><div class="junto"><input id="cupon" name="coupon" autocomplete="off" autocapitalize="characters" maxlength="40"><button class="boton claro chico" type="submit">Aplicar</button></div></div><p class="aviso" role="alert" hidden></p></form>
+        <div class="totales" aria-live="polite"></div>
+        <a class="boton ancho" href={`${b}pago/`} data-pagar>Continuar con el pago</a>
+        <p class="aviso estado" role="status" hidden></p>
+      </aside>
+    </div>
+  </div>
+</Base>
+<script>
+  import { initCarrito } from '../../scripts/tienda.js';
+  initCarrito();
+</script>
+<style>
+  h1{margin-bottom:34px}
+  .vacio{display:grid;gap:20px;justify-items:start}
+  .lleno{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(28px,5vw,64px);align-items:start}
+  .renglon{display:flex;flex-wrap:wrap;gap:20px;align-items:center;padding:20px 0;border-block:1px solid var(--linea)}
+  .renglon img{width:110px;height:110px}
+  .que{display:grid;gap:2px;justify-items:start;flex:1;min-width:150px}
+  .que strong{font-size:1.15rem}
+  aside{padding:clamp(20px,2.6vw,32px);display:grid;gap:22px}
+  aside h2{font-size:1.5rem}
+  .cupon{display:grid;gap:12px}
+  .junto{display:flex;gap:10px}
+  @media (max-width:860px){.lleno{grid-template-columns:minmax(0,1fr)}}
+</style>

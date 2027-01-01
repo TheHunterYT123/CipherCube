@@ -1,0 +1,26 @@
+---
+const usos = [
+  ['Códigos de recuperación', 'Los que te da cada servicio al activar la verificación en dos pasos, y que casi todos guardan en una captura de pantalla.'],
+  ['La contraseña maestra', 'La única que tu gestor de contraseñas no puede guardar por ti.'],
+  ['Instrucciones para tu familia', 'Qué cuentas existen y cómo entrar a ellas, para quien tú decidas darle la frase.'],
+  ['Un mensaje que espera', 'Una carta o una pista que solo abre quien tiene el cubo y sabe la frase.'],
+];
+---
+<section class="seccion" id="que-es">
+  <div class="contenido">
+    <div class="cabeza">
+      <h2>Lo importante no debería vivir en una captura de pantalla.</h2>
+      <p class="entrada">CipherCube convierte un texto en seis mosaicos de color cifrados. Los imprimes, los montas en el cubo y lo guardas donde quieras. Para leerlo hacen falta dos cosas: tener el cubo y saber la frase.</p>
+    </div>
+    <dl>
+      {usos.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}
+    </dl>
+  </div>
+</section>
+<style>
+  dl{display:grid;grid-template-columns:1fr 1fr;gap:0 clamp(32px,6vw,88px)}
+  dl div{border-top:1px solid var(--linea);padding:26px 0 30px;display:grid;gap:8px;align-content:start}
+  dt{font-size:1.35rem;font-weight:700;letter-spacing:-.02em;line-height:1.25}
+  dd{color:var(--color-text-secondary);max-width:46ch}
+  @media (max-width:760px){dl{grid-template-columns:1fr}dl div{padding:20px 0 22px}}
+</style>

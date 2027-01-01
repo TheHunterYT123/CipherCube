@@ -1,0 +1,109 @@
+---
+import { APP_URL } from '../config.js';
+import demo from '../data/cubo-demo.json';
+const base = import.meta.env.BASE_URL;
+---
+<section class="hero" data-estado="cargando">
+  <div class="escena" data-base={base}>
+    <picture class="respaldo" hidden>
+      <img class="r-claro" src={`${base}cubo/respaldo-claro.webp`} width="1000" height="1000" loading="lazy" alt="CipherCube armado: cubo negro con un mosaico de colores en cada cara">
+      <img class="r-oscuro" src={`${base}cubo/respaldo-oscuro.webp`} width="1000" height="1000" loading="lazy" alt="CipherCube armado: cubo negro con un mosaico de colores en cada cara">
+    </picture>
+  </div>
+
+  <div class="contenido capa">
+    <div class="texto">
+      <h1>Tu secreto, hecho objeto.</h1>
+      <p class="entrada">CipherCube cifra lo que no puedes perder y lo convierte en un cubo de colores que guardas tú. Solo se abre con tu frase.</p>
+      <div class="acciones">
+        <a class="boton" href={`${base}kit/`}>Ver el kit</a>
+        <button class="boton claro" type="button" data-accion="escanear" disabled>Escanear este cubo</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="contenido mandos" hidden>
+    <span class="pista">Arrastra para girarlo</span>
+    <button class="boton claro chico" type="button" data-accion="armar">Desarmar</button>
+    <button class="boton claro chico" type="button" data-accion="girar" aria-pressed="true">Pausar giro</button>
+  </div>
+
+  <div class="escaner" role="group" aria-label="Escanear el cubo de la pantalla" hidden>
+    <div class="guia">
+      <h2>Este cubo guarda algo de verdad</h2>
+      <ol>
+        <li>En tu teléfono, abre <a href={APP_URL}>la aplicación</a> y toca la cámara.</li>
+        <li>Apunta a la pantalla. Las caras van pasando solas.</li>
+        <li>Escribe la frase y descífralo.</li>
+      </ol>
+      <p class="frase"><span>Frase</span><strong>{demo.fraseReal}</strong></p>
+      <p class="en-telefono">¿Estás en el teléfono? Abre esta página en otra pantalla para poder escanearla.</p>
+    </div>
+    <div class="caras">
+      <button class="boton claro chico" type="button" data-accion="anterior" aria-label="Cara anterior">←</button>
+      <span class="cual" aria-live="polite">Cara 1 de 6</span>
+      <button class="boton claro chico" type="button" data-accion="siguiente" aria-label="Cara siguiente">→</button>
+      <button class="boton claro chico" type="button" data-accion="auto">Pausar</button>
+      <button class="boton chico" type="button" data-accion="salir">Salir</button>
+    </div>
+  </div>
+  <p class="solo-lector estado" role="status"></p>
+</section>
+
+<script>
+  import { initHero } from '../scripts/hero.js';
+  initHero(document.querySelector('.hero')!);
+</script>
+
+<style>
+  .hero{--hueco-x:.42;--hueco-y:0;position:relative;height:calc(100svh - var(--alto-barra));min-height:600px;max-height:1000px;overflow:hidden}
+  .escena{position:absolute;inset:0}
+  .escena :global(canvas){position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .6s}
+  .escena :global(.asa){position:absolute;inset:0;cursor:grab;touch-action:pan-y;user-select:none}
+  .escena :global(.asa:focus-visible){outline:0;background:color-mix(in srgb,#56B4E9 22%,transparent)}
+  .hero[data-estado=listo] .escena :global(canvas){opacity:1}
+  .escena:global(.arrastrando) :global(.asa){cursor:grabbing}
+  .hero[data-estado=cargando] .escena::after{content:'';position:absolute;left:calc(var(--hueco-x)*100% + (1 - var(--hueco-x))*50%);top:calc(var(--hueco-y)*100% + (1 - var(--hueco-y))*50%);width:34px;height:34px;margin:-17px;border-radius:50%;border:3px solid color-mix(in srgb,var(--color-text) 14%,transparent);border-top-color:var(--color-text);animation:vuelta .8s linear infinite}
+  @keyframes vuelta{to{transform:rotate(1turn)}}
+  .respaldo{position:absolute;right:2%;top:50%;width:min(54%,86vh);transform:translateY(-50%)}
+  .respaldo img{width:100%;height:auto}
+  :global([data-theme=dark]) .r-claro,:global([data-theme=light]) .r-oscuro{display:none}
+
+  .capa{position:relative;height:100%;display:flex;align-items:center;pointer-events:none}
+  .texto{width:min(40%,520px);display:grid;gap:22px;transition:opacity .35s;pointer-events:auto}
+  .texto > .acciones{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+  .boton:disabled{opacity:.45;cursor:default}
+  .mandos{position:absolute;inset:auto 0 22px;display:flex;justify-content:flex-end;align-items:center;gap:10px;pointer-events:none}
+  .mandos .boton{pointer-events:auto}
+  .pista{font-size:.92rem;color:var(--color-text-secondary);margin-right:8px}
+
+  .hero[data-modo=escaneo] .texto{opacity:0;visibility:hidden}
+  .hero[data-modo=escaneo] .mandos{display:none}
+  .guia{position:absolute;left:max(var(--margen),calc((100vw - var(--ancho))/2));top:50%;transform:translateY(-50%);width:min(25vw,300px);display:grid;gap:18px}
+  .guia h2{font-size:1.7rem}
+  .guia ol{padding-left:1.15em;display:grid;gap:8px;color:var(--color-text-secondary);font-size:1rem}
+  .frase{display:grid;gap:2px}
+  .frase span{font-size:.9rem;color:var(--color-text-secondary)}
+  .frase strong{font-family:var(--mono);font-size:1.12rem;font-weight:600}
+  .en-telefono{display:none;font-size:.95rem}
+  .caras{position:absolute;right:max(var(--margen),calc((100vw - var(--ancho))/2));top:50%;transform:translateY(-50%);width:min(20vw,210px);display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cual{grid-column:1/-1;grid-row:1;font-weight:600;font-size:1.15rem;font-variant-numeric:tabular-nums}
+  .caras [data-accion=auto],.caras [data-accion=salir]{grid-column:1/-1}
+
+  @media (max-width:900px){
+    .hero{--hueco-x:0;--hueco-y:.4;height:auto;min-height:max(640px,calc(100svh - var(--alto-barra)));max-height:none}
+    .capa{height:auto;padding-top:clamp(20px,5svh,44px)}
+    .texto{width:100%;max-width:560px;gap:14px}
+    .texto > .acciones{margin-top:4px;gap:10px}
+    .mandos{justify-content:center;inset:auto 0 16px}
+    .pista{display:none}
+    .respaldo{right:50%;top:auto;bottom:70px;width:min(78%,48svh);transform:translateX(50%)}
+    .guia{inset:18px var(--margen) auto;transform:none;width:auto;gap:8px}
+    .guia h2{font-size:1.35rem}
+    .guia ol{display:none}
+    .caras{inset:auto var(--margen) 16px;transform:none;width:auto;display:flex;align-items:center;gap:8px}
+    .cual{margin-right:auto;font-size:.95rem}
+    .caras .boton{padding-inline:12px}
+  }
+  @media (max-width:900px) and (pointer:coarse){.en-telefono{display:block}}
+</style>

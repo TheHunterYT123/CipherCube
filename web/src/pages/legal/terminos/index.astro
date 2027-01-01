@@ -1,0 +1,29 @@
+---
+import Legal from '../../../components/Legal.astro';
+import Dato from '../../../components/Dato.astro';
+const b = import.meta.env.BASE_URL;
+---
+<Legal titulo="Términos y condiciones">
+  <h2>Quién vende</h2>
+  <p><Dato k="nombre" />, con domicilio en <Dato k="domicilio" />. Teléfono: <Dato k="telefono" />. Correo: <Dato k="correo" />.</p>
+  <h2>Qué es CipherCube</h2>
+  <p>Una aplicación que cifra texto en tu dispositivo y lo convierte en patrones de color imprimibles, y un kit físico para montarlos en un cubo. El kit no incluye la impresión de tus caras ni una impresora.</p>
+  <h2>Tu frase</h2>
+  <p>La frase no se envía ni se guarda. Si la olvidas, nadie puede recuperar el contenido del cubo, tampoco nosotros. Comprueba que tu cubo abre antes de borrar el texto original y conserva otra copia de lo que no puedas perder.</p>
+  <h2>Límites del producto</h2>
+  <p>El cubo tolera daños pequeños en el patrón, pero necesita las seis caras. No está hecho para resistir agua, fuego, calor intenso ni luz solar directa. Ningún sistema de protección es infalible.</p>
+  <h2>Compra y pago</h2>
+  <ul>
+    <li>Los precios están en pesos mexicanos e incluyen IVA. El total, con envío, se muestra antes de pagar.</li>
+    <li>El pago se hace en la página de Mercado Pago o PayPal. La compra queda confirmada cuando el proveedor nos confirma el pago.</li>
+    <li>Si pagas y no hay inventario, te avisaremos para elegir entre esperar o recibir el reembolso completo.</li>
+  </ul>
+  <h2>Envíos</h2>
+  <p>Enviamos dentro de México. Recibirás la guía por correo cuando salga el paquete.</p>
+  <h2>Devoluciones y garantía</h2>
+  <p>Se rigen por nuestra <a href={`${b}legal/devoluciones/`}>política de devoluciones y garantía</a>.</p>
+  <h2>Uso permitido</h2>
+  <p>Usa CipherCube con información tuya o que tengas derecho a guardar, y solo para fines lícitos.</p>
+  <h2>Tus derechos como consumidor</h2>
+  <p>Nada en estos términos limita los derechos que te da la Ley Federal de Protección al Consumidor. Si no logramos resolver un problema, puedes acudir a la Procuraduría Federal del Consumidor (Profeco).</p>
+</Legal>

@@ -1,0 +1,30 @@
+---
+import DosFrases from './DosFrases.astro';
+const capas = [
+  ['Argon2id', 'Tu frase se vuelve una llave', 'Convertirla cuesta tiempo y memoria a propósito, para que probar millones de frases sea lento. Si un navegador no lo admite, se usa PBKDF2 con 600,000 vueltas.'],
+  ['AES-256-GCM', 'La llave cierra tu texto', 'Es un cifrado estándar y muy estudiado. Además avisa si algo fue alterado: el cubo abre bien o no abre.'],
+  ['Reed-Solomon', 'El color tolera rasguños', 'Uno de cada cinco bytes impresos es de repuesto. Con él se corrigen manchas y rayones pequeños, no la pérdida de una cara.'],
+];
+---
+<section class="seccion" id="seguridad">
+  <div class="contenido">
+    <div class="cabeza">
+      <h2>Cifrado conocido. Nada inventado.</h2>
+      <p class="entrada">Un secreto no se protege escondiendo cómo funciona. Estas son las tres técnicas que usa CipherCube, todas públicas, y todo ocurre dentro de tu dispositivo.</p>
+    </div>
+    <ul class="capas">
+      {capas.map(([n, t, d]) => <li><code>{n}</code><h3>{t}</h3><p class="suave">{d}</p></li>)}
+    </ul>
+    <p class="nota suave"><strong>La parte que depende de ti:</strong> quien tenga una foto de las seis caras puede intentar adivinar tu frase sin que te enteres. Una frase corta o común se adivina; cuatro o más palabras al azar, en la práctica, no.</p>
+    <DosFrases />
+  </div>
+</section>
+<style>
+  .capas{list-style:none}
+  .capas li{display:grid;grid-template-columns:minmax(150px,.55fr) minmax(0,1fr) minmax(0,1.35fr);gap:8px clamp(20px,4vw,56px);padding:28px 0;border-top:1px solid var(--linea);align-items:baseline}
+  .capas code{font-family:var(--mono);font-size:1.02rem;font-weight:600}
+  .capas h3{font-size:1.45rem;letter-spacing:-.02em}
+  .nota{max-width:74ch;border-top:1px solid var(--linea);padding-top:28px}
+  .nota strong{color:var(--color-text)}
+  @media (max-width:820px){.capas li{grid-template-columns:1fr;padding:22px 0}}
+</style>

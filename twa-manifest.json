@@ -1,0 +1,41 @@
+{
+  "//": "Configuración de Bubblewrap para la app Android (TWA). Reemplaza TU-DOMINIO por el dominio real donde esté desplegado el frontend y ejecuta: npx @bubblewrap/cli build",
+  "packageId": "app.ciphercube.twa",
+  "host": "TU-DOMINIO",
+  "name": "CipherCube",
+  "launcherName": "CipherCube",
+  "display": "standalone",
+  "themeColor": "#FFFFFF",
+  "themeColorDark": "#0D0D0D",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#0D0D0D",
+  "backgroundColor": "#FFFFFF",
+  "enableNotifications": false,
+  "startUrl": "/index.html",
+  "iconUrl": "https://TU-DOMINIO/icons/icon-512.png",
+  "maskableIconUrl": "https://TU-DOMINIO/icons/icon-512-maskable.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "ciphercube"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://TU-DOMINIO/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://TU-DOMINIO/",
+  "minSdkVersion": 21,
+  "orientation": "portrait",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": []
+}

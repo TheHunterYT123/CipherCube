@@ -1,7 +1,10 @@
 {
+  "id": "ciphercube",
   "name": "CipherCube",
   "short_name": "CipherCube",
   "description": "Cifrado físico sin nube: AES-256-GCM, PBKDF2, Reed-Solomon y reparto Shamir, todo en tu dispositivo.",
+  "categories": ["security", "utilities", "productivity"],
+  "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -9,13 +9,13 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/db/migrate.js",
     "seed:plans": "node src/db/seedPlans.js",
-    "grant-admin": "node src/db/grantAdmin.js"
+    "grant-admin": "node src/db/grantAdmin.js",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@paypal/checkout-server-sdk": "^1.0.3",
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^12.11.1",
     "cookie-parser": "^1.4.7",
@@ -32,5 +32,9 @@
     "qrcode": "^1.5.4",
     "stripe": "^17.5.0",
     "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5"
   }
 }

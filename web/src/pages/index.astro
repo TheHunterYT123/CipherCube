@@ -1,0 +1,22 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/Hero.astro';
+import QueEs from '../components/QueEs.astro';
+import ComoFunciona from '../components/ComoFunciona.astro';
+import Capacidad from '../components/Capacidad.astro';
+import Seguridad from '../components/Seguridad.astro';
+import KitResumen from '../components/KitResumen.astro';
+import Preguntas from '../components/Preguntas.astro';
+import { PREGUNTAS } from '../data/preguntas.js';
+const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: PREGUNTAS.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
+---
+<Base title="CipherCube: tu secreto cifrado en un cubo" description="CipherCube cifra tu secreto en tu dispositivo y lo convierte en un cubo de colores que guardas tú. Solo se abre con tu frase.">
+  <script slot="head" is:inline type="application/ld+json" set:html={JSON.stringify(faq)} />
+  <Hero />
+  <QueEs />
+  <ComoFunciona />
+  <Capacidad />
+  <Seguridad />
+  <KitResumen />
+  <Preguntas />
+</Base>

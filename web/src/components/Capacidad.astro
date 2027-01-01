@@ -1,0 +1,46 @@
+---
+---
+<section class="seccion" id="capacidad">
+  <div class="contenido">
+    <div class="rejilla">
+      <div class="lado">
+        <h2>Prueba si cabe.</h2>
+        <p class="entrada">Un cubo Mini guarda hasta 972 bytes de texto: más o menos una página corta. Se comprime antes de cifrarse, así que suele caber algo más.</p>
+        <div class="ejemplos" role="group" aria-label="Ejemplos">
+          <button class="boton claro chico" type="button" data-ejemplo="codigos">Códigos de recuperación</button>
+          <button class="boton claro chico" type="button" data-ejemplo="cuentas">Doce cuentas</button>
+          <button class="boton claro chico" type="button" data-ejemplo="carta">Una carta</button>
+        </div>
+        <div class="campo">
+          <label for="prueba">Escribe o pega un texto de prueba</label>
+          <textarea id="prueba" rows="7" spellcheck="false" autocomplete="off"></textarea>
+          <small>Se mide aquí, en tu navegador. No se envía a ningún lado, pero usa un texto inventado.</small>
+        </div>
+        <label class="casilla"><input type="checkbox" class="doble"> <span>Usar dos frases (cada una guarda hasta 470 bytes)</span></label>
+      </div>
+      <div class="medidor panel">
+        <canvas width="36" height="36" role="img" aria-label="Espacio ocupado del cubo"></canvas>
+        <p class="lectura" aria-live="polite"><strong>0</strong> <span>de 972 bytes</span></p>
+        <p class="veredicto suave">Empieza a escribir y mira cómo se llena.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { initCapacidad } from '../scripts/capacidad.js';
+  initCapacidad(document.querySelector('#capacidad')!);
+</script>
+<style>
+  .rejilla{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.86fr);gap:clamp(32px,6vw,88px);align-items:center}
+  .lado{display:grid;gap:20px}
+  .ejemplos{display:flex;flex-wrap:wrap;gap:10px}
+  textarea{font-family:var(--mono);font-size:.95rem!important;resize:vertical;line-height:1.5}
+  .medidor{padding:clamp(20px,3vw,36px);display:grid;gap:14px}
+  canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:6px}
+  .lectura{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+  .lectura strong{font-size:clamp(2.4rem,4.4vw,3.6rem);letter-spacing:-.04em;line-height:1}
+  .lectura span{font-size:1.1rem;color:var(--color-text-secondary)}
+  .pasado .lectura strong{color:var(--color-danger)}
+  @media (max-width:860px){.rejilla{grid-template-columns:minmax(0,1fr)}}
+</style>

@@ -59,6 +59,8 @@ router.get('/2fa', requireAuth, asyncHandler(async (req, res) => {
 router.post('/2fa/setup', requireAuth, asyncHandler(async (req, res) => {
   const user = await findById(req.user.id);
   if (!user) return res.status(404).json({ error: 'Cuenta no encontrada.' });
+  // Generar otro secreto APAGA el 2FA: con una sesión robada bastaba llamar aquí para quitarlo.
+  if (user.totp_enabled) return res.status(400).json({ error: 'El 2FA ya está activado. Desactívalo primero con tu contraseña.' });
   const secret = generateSecret();
   await setTotpSecret(user.id, secret);
   const otpauth = otpauthUrl(user.email, secret);

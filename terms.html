@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Términos de servicio — CipherCube</title>
+<meta name="description" content="Términos de servicio de CipherCube: condiciones de uso, planes de pago, responsabilidad y garantías.">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<script>
+(function(){
+  try{
+    var stored = localStorage.getItem('ciphercube-theme');
+    var theme = (stored === 'light' || stored === 'dark') ? stored
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+  } catch(_){ document.documentElement.setAttribute('data-theme','light'); }
+})();
+</script>
+<style>
+  :root{ --bg:#ffffff; --fg:#0a0a0a; --muted:#5c5c5c; --line:#e6e6e6; --card:#f7f7f7; }
+  [data-theme="dark"]{ --bg:#0d0d0d; --fg:#f2f2f2; --muted:#9a9a9a; --line:#242424; --card:#171717; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--fg);
+        font:16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing:antialiased; }
+  main{ max-width:720px; margin:0 auto; padding:32px 20px 64px; }
+  h1{ font-size:1.6rem; margin:8px 0 4px; }
+  h2{ font-size:1.15rem; margin:32px 0 8px; }
+  .muted{ color:var(--muted); font-size:.9rem; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:16px 0; }
+  a{ color:inherit; }
+  .back{ display:inline-block; margin-bottom:16px; text-decoration:none; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./index.html">← Volver a CipherCube</a>
+  <h1>Términos de servicio</h1>
+  <p class="muted">Última actualización: 6 de julio de 2026</p>
+
+  <h2>1. Aceptación</h2>
+  <p>Al usar CipherCube (la aplicación web, la app instalable y los servicios de cuenta asociados,
+  en conjunto "el Servicio") aceptas estos términos. Si no estás de acuerdo, no uses el Servicio.
+  Contacto: <a href="mailto:thehunter9856@gmail.com">thehunter9856@gmail.com</a>.</p>
+
+  <h2>2. Qué es CipherCube</h2>
+  <p>CipherCube convierte información que tú eliges (contraseñas, frases semilla, notas) en
+  patrones de color cifrados, pensados para imprimirse y guardarse físicamente. El cifrado y el
+  descifrado ocurren en tu dispositivo; el Servicio de cuenta solo gestiona planes y compras.</p>
+
+  <h2>3. Tu responsabilidad sobre la frase maestra</h2>
+  <div class="card"><b>Importante:</b> tu frase maestra no se transmite ni se guarda en ningún
+  servidor. Si la olvidas, <b>nadie — tampoco nosotros — puede recuperar el contenido de tus
+  cubos</b>. Eres el único responsable de recordarla o custodiarla.</div>
+
+  <h2>4. Uso aceptable</h2>
+  <p>Te comprometes a usar el Servicio solo con fines lícitos y con información de la que seas
+  titular o tengas derecho a custodiar. Queda prohibido usar el Servicio para almacenar u ocultar
+  material ilegal, vulnerar derechos de terceros o intentar comprometer la seguridad del Servicio.</p>
+
+  <h2>5. Cuentas</h2>
+  <p>Para comprar un plan necesitas una cuenta con un correo válido. Eres responsable de mantener
+  la confidencialidad de tus credenciales y de la actividad realizada con ellas. Podemos suspender
+  cuentas que incumplan estos términos o muestren actividad fraudulenta.</p>
+
+  <h2>6. Planes y pagos</h2>
+  <ul>
+    <li>El plan Básico es gratuito. Los planes de pago (Plus, Bóveda) desbloquean funciones
+      adicionales descritas en la sección Tienda de la app.</li>
+    <li>Los pagos se procesan por proveedores externos (Stripe, PayPal, MercadoPago) bajo sus
+      propios términos. Los precios se muestran antes de confirmar la compra e incluyen los
+      impuestos que resulten aplicables salvo indicación en contrario.</li>
+    <li>Si una compra no se acredita correctamente, contáctanos y la revisaremos con el registro
+      de la transacción.</li>
+    <li>Derecho de reembolso: además de lo que exija la ley de tu país, atenderemos solicitudes de
+      reembolso razonables dentro de los 14 días siguientes a la compra si las funciones del plan
+      no funcionaron en tu dispositivo.</li>
+  </ul>
+
+  <h2>7. Sin garantía sobre soportes físicos</h2>
+  <p>La corrección de errores (Reed-Solomon) aumenta la tolerancia a daños del cubo impreso, pero
+  no la garantiza frente a cualquier deterioro, pérdida o mala impresión. Verifica siempre que un
+  cubo recién creado se puede descifrar antes de confiar en él como única copia, y considera
+  mantener más de una copia o un reparto Shamir.</p>
+
+  <h2>8. Limitación de responsabilidad</h2>
+  <p>El Servicio se ofrece "tal cual". En la máxima medida permitida por la ley, no respondemos por
+  pérdidas derivadas de: olvido de la frase maestra, deterioro o pérdida del soporte físico,
+  imposibilidad de escaneo por hardware de cámara, o uso del Servicio contrario a estos términos.
+  Nada en estos términos limita los derechos que la legislación de consumo de tu país te otorgue
+  de forma irrenunciable.</p>
+
+  <h2>9. Propiedad intelectual</h2>
+  <p>El contenido que cifras es tuyo. El código, marca y diseño de CipherCube conservan sus
+  respectivas licencias y derechos.</p>
+
+  <h2>10. Cambios al servicio o a estos términos</h2>
+  <p>Podemos actualizar el Servicio y estos términos. Los cambios sustanciales se anunciarán en la
+  app con antelación razonable. El uso continuado tras el cambio implica aceptación.</p>
+
+  <h2>11. Contacto</h2>
+  <p><a href="mailto:thehunter9856@gmail.com">thehunter9856@gmail.com</a></p>
+</main>
+</body>
+</html>

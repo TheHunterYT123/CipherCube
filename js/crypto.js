@@ -166,6 +166,13 @@ export async function buildPayload(opts){
     payload[hiddenOffset+12]=(hiddenEnc.ciphertext.length>>8)&0xff;
     payload[hiddenOffset+13]=hiddenEnc.ciphertext.length&0xff;
     payload.set(hiddenEnc.ciphertext, hiddenOffset+14);
+  } else if (fitsHalf){
+    // La longitud de la ranura va en claro y con volumen oculto es siempre la misma. Si aquí
+    // quedara al azar, bastaría mirar estos 2 bytes para saber que NO hay segundo secreto
+    // (y, por descarte, cuándo sí lo hay). El resto de la ranura sigue siendo ruido.
+    const lenAt = HEADER_SIZE + perSlotTotal + 12;
+    payload[lenAt] = payload[decoyOffset+12];
+    payload[lenAt+1] = payload[decoyOffset+13];
   }
   return { payload, usableCapacity, slotLen, grid: tierInfo.grid, parity, kdf: useArgon2 ? KDF_ARGON2ID : KDF_PBKDF2 };
 }
