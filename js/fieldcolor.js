@@ -94,7 +94,7 @@ function inCellSpread(canon, grid, q, stride = 1){
  * esquinas de la región de datos para minimizar la mezcla dentro de las celdas. */
 export function alignDataQuad(canon, grid){
   const cell = SPAN / grid;
-  const stride = Math.max(1, Math.round(grid / 24));
+  const stride = Math.max(2, Math.round(grid / 12)); // ~150 celdas bastan para alinear
   let q = NOMINAL_QUAD.slice(), best = inCellSpread(canon, grid, q, stride);
   const moves = [];
   for (const ax of [0, 1]){
@@ -116,15 +116,35 @@ export function alignDataQuad(canon, grid){
   return { quad: q, spread: best };
 }
 
+/** ¿Los cambios de color caen en los BORDES de esta rejilla? Cociente entre lo que
+ * cambia el color dentro de las celdas y lo que cambia al cruzar un borde, a la misma
+ * distancia: ~0 en la rejilla correcta, ~1 en las demás. (La mezcla dentro de celda no
+ * sirve para comparar capacidades: una rejilla más fina siempre mezcla menos, y con
+ * media celda de desvío una cara Mini se intentaba leer como Pro.) */
+function gridMismatch(canon, grid){
+  const { data, size } = canon, cell = SPAN / grid, step = Math.max(1, Math.round(grid / 24));
+  const diff = (x0, y0, x1, y1) => {
+    const i = (((y0 * size) | 0) * size + ((x0 * size) | 0)) * 4, j = (((y1 * size) | 0) * size + ((x1 * size) | 0)) * 4;
+    return Math.abs(data[i] - data[j]) + Math.abs(data[i + 1] - data[j + 1]) + Math.abs(data[i + 2] - data[j + 2]);
+  };
+  let inside = 0, across = 0;
+  for (let r = 0; r < grid - 1; r += step) for (let c = 0; c < grid - 1; c += step){
+    const x = DI + (c + 0.5) * cell, y = DI + (r + 0.5) * cell, d = cell * 0.25, h = cell * 0.5;
+    inside += diff(x - d, y, x + d, y) + diff(x, y - d, x, y + d);
+    across += diff(x + h - d, y, x + h + d, y) + diff(x, y + h - d, x, y + h + d);
+  }
+  return across ? inside / across : 1;
+}
+
 /** Ordena las capacidades por lo bien que su rejilla explica la cara y descarta las
- * que claramente no son (la correcta deja mucha menos mezcla dentro de celda). */
+ * que claramente no son. */
 export function rankTiers(canons, tiers){
   const list = Object.keys(tiers).map(key => {
     const grid = tiers[key].grid;
-    let s = 0; for (const c of canons) s += inCellSpread(c, grid, NOMINAL_QUAD, Math.max(1, Math.round(grid / 24)));
+    let s = 0; for (const c of canons) s += gridMismatch(c, grid);
     return { key, grid, score: s / canons.length };
   }).sort((a, b) => a.score - b.score);
-  return list.filter(t => t.score <= list[0].score * 1.6 + 0.02);
+  return list.filter(t => t.score <= list[0].score * 1.3 + 0.05);
 }
 
 /** Muestrea la rejilla de datos más el anillo de banda blanca → Float32Array RGB. */
@@ -144,19 +164,27 @@ function sampleRing(canon, grid, quad){
  * `rad`). Con 8 colores al azar, toda vecindad contiene oscuros y claros en cada
  * canal: el estirado cancela ganancia y velo locales sin saber qué color es cuál. */
 function localStretch(ring, grid, rad){
-  const G = grid + 2 * RING, out = new Array(grid * grid);
-  const buf = new Float32Array((2 * rad + 1) ** 2);
-  for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
-    const px = [0, 0, 0];
-    for (let h = 0; h < 3; h++){
-      let n = 0;
-      for (let y = Math.max(0, r - rad); y <= Math.min(grid - 1, r + rad); y++)
-        for (let x = Math.max(0, c - rad); x <= Math.min(grid - 1, c + rad); x++) buf[n++] = ring[((y + RING) * G + x + RING) * 3 + h];
-      const a = buf.subarray(0, n).sort();
-      const lo = a[Math.floor(0.07 * (n - 1))], hi = a[Math.floor(0.94 * (n - 1))];
-      px[h] = (ring[((r + RING) * G + c + RING) * 3 + h] - lo) / Math.max(12, hi - lo) * 200 + 20;
+  const G = grid + 2 * RING, out = new Float32Array(grid * grid * 3);
+  // Histograma deslizante: entra una columna y sale otra, en vez de ordenar la
+  // vecindad entera de cada celda (era el mayor costo de toda la lectura).
+  const hist = new Uint16Array(256);
+  for (let h = 0; h < 3; h++){
+    const v = new Uint8Array(grid * grid);
+    for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++) v[r * grid + c] = ring[((r + RING) * G + c + RING) * 3 + h] + 0.5;
+    for (let r = 0; r < grid; r++){
+      const y0 = Math.max(0, r - rad), y1 = Math.min(grid - 1, r + rad);
+      hist.fill(0); let n = 0;
+      for (let x = 0; x < Math.min(grid, rad); x++) for (let y = y0; y <= y1; y++){ hist[v[y * grid + x]]++; n++; }
+      for (let c = 0; c < grid; c++){
+        if (c + rad < grid) for (let y = y0; y <= y1; y++){ hist[v[y * grid + c + rad]]++; n++; }
+        if (c - rad - 1 >= 0) for (let y = y0; y <= y1; y++){ hist[v[y * grid + c - rad - 1]]--; n--; }
+        const nLo = Math.floor(0.07 * (n - 1)), nHi = n - 1 - Math.floor(0.94 * (n - 1));
+        let lo = 0, hi = 255, k = hist[0];
+        while (k <= nLo) k += hist[++lo];
+        k = hist[255]; while (k <= nHi) k += hist[--hi];
+        out[(r * grid + c) * 3 + h] = (ring[((r + RING) * G + c + RING) * 3 + h] - lo) / Math.max(12, hi - lo) * 200 + 20;
+      }
     }
-    out[r * grid + c] = px;
   }
   return out;
 }
@@ -169,10 +197,10 @@ const PAL_STRETCH = (() => {
 
 /** Etiquetas iniciales de una captura para un radio de estirado. */
 function initialLabels(ring, grid, rad){
-  const cells = localStretch(ring, grid, rad), lab = new Uint8Array(cells.length);
-  for (let i = 0; i < cells.length; i++){
-    const p = cells[i]; let bd = Infinity;
-    for (let k = 0; k < 8; k++){ const c = PAL_STRETCH[k], d = (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2 + (c[2] - p[2]) ** 2; if (d < bd){ bd = d; lab[i] = k; } }
+  const cells = localStretch(ring, grid, rad), lab = new Uint8Array(grid * grid);
+  for (let i = 0; i < lab.length; i++){
+    const p0 = cells[i * 3], p1 = cells[i * 3 + 1], p2 = cells[i * 3 + 2]; let bd = Infinity;
+    for (let k = 0; k < 8; k++){ const c = PAL_STRETCH[k], d = (c[0] - p0) ** 2 + (c[1] - p1) ** 2 + (c[2] - p2) ** 2; if (d < bd){ bd = d; lab[i] = k; } }
   }
   return lab;
 }
@@ -198,43 +226,55 @@ const KR = Math.ceil(SIGMA * 2.5);
 const KERNEL = (() => { const k = []; for (let dy = -KR; dy <= KR; dy++) for (let dx = -KR; dx <= KR; dx++) k.push(Math.exp(-(dx * dx + dy * dy) / (2 * SIGMA * SIGMA))); return k; })();
 
 /** Costo de cada color en cada celda de UNA captura, prediciendo cómo se ve ese
- * color justo ahí a partir de las vecinas. known[i]=1 pesa doble. */
+ * color justo ahí a partir de las vecinas. known[i]=1 pesa doble.
+ *
+ * El reflejo SUMA la misma luz a los tres canales, así que un desvío en esa dirección
+ * es esperable (borde del reflejo entre esta celda y sus vecinas) y uno hacia otro tono
+ * no. Por eso el error no se mide igual en todas direcciones: covarianza = ruido +
+ * VEIL²·v·vᵀ. Sin esto, un negro con reflejo se leía como verde con total seguridad
+ * (medido: diagnóstico real del 31-dic-2026, bloque 16). */
+const VEIL = 20, VEIL_LOGDET = 1;
 function cellCosts(ring, labels, known, grid){
   const refs = captureRefs(ring, labels, grid);
-  const G = grid + 2 * RING, cost = new Float32Array(grid * grid * 8);
-  const sw = new Float64Array(9), s = new Float64Array(27), A = new Float64Array(15), af = new Float64Array(6);
+  const G = grid + 2 * RING, cost = new Float32Array(grid * grid * 8), W = 2 * KR + 1;
+  // Etiqueta y peso de cada casilla del anillo completo (evita decidirlo 49 veces).
+  const tag = new Uint8Array(G * G).fill(WHITE), boost = new Float64Array(G * G).fill(2);
   for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
-    sw.fill(0); s.fill(0); A.fill(0);
+    const i = r * grid + c, j = (r + RING) * G + c + RING;
+    tag[j] = labels[i]; boost[j] = known && known[i] ? 2 : 1;
+  }
+  const sw = new Float64Array(9), s = new Float64Array(27), af = new Float64Array(6);
+  for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
+    sw.fill(0); s.fill(0);
     const R0 = r + RING, C0 = c + RING;
-    for (let dy = -KR; dy <= KR; dy++){
-      const y = R0 + dy; if (y < 0 || y >= G) continue;
-      for (let dx = -KR; dx <= KR; dx++){
-        const x = C0 + dx; if (x < 0 || x >= G || (!dx && !dy)) continue;
-        const inner = y >= RING && x >= RING && y < G - RING && x < G - RING;
-        const li = inner ? (y - RING) * grid + x - RING : -1;
-        const k = inner ? labels[li] : WHITE;
-        const w = KERNEL[(dy + KR) * (2 * KR + 1) + dx + KR] * (!inner || (known && known[li]) ? 2 : 1);
-        const o = (y * G + x) * 3; sw[k] += w;
-        for (let h = 0; h < 3; h++){
-          const Y = ring[o + h], X = refs[k * 3 + h], a = h * 5;
-          s[k * 3 + h] += w * Y; A[a] += w; A[a + 1] += w * X; A[a + 2] += w * Y; A[a + 3] += w * X * X; A[a + 4] += w * X * Y;
-        }
+    const y0 = Math.max(0, R0 - KR), y1 = Math.min(G - 1, R0 + KR), x0 = Math.max(0, C0 - KR), x1 = Math.min(G - 1, C0 + KR);
+    for (let y = y0; y <= y1; y++){
+      const kr = (y - R0 + KR) * W - C0 + KR;
+      for (let x = x0; x <= x1; x++){
+        if (y === R0 && x === C0) continue;
+        const j = y * G + x, k = tag[j], w = KERNEL[kr + x] * boost[j], o = j * 3, q = k * 3;
+        sw[k] += w; s[q] += w * ring[o]; s[q + 1] += w * ring[o + 1]; s[q + 2] += w * ring[o + 2];
       }
     }
+    // Ajuste afín local por canal (referencia → observado), a partir de esas sumas.
     for (let h = 0; h < 3; h++){
-      const a = h * 5, w = A[a], mx = A[a + 1] / w, my = A[a + 2] / w;
-      const g = Math.max(0.03, (A[a + 4] / w - mx * my + 30) / (A[a + 3] / w - mx * mx + 40));
+      let w = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let k = 0; k < 9; k++){ const X = refs[k * 3 + h], n = sw[k], Y = s[k * 3 + h]; w += n; sx += n * X; sy += Y; sxx += n * X * X; sxy += X * Y; }
+      const mx = sx / w, my = sy / w;
+      const g = Math.max(0.03, (sxy / w - mx * my + 30) / (sxx / w - mx * mx + 40));
       af[h * 2] = g; af[h * 2 + 1] = my - g * mx;
     }
     const o0 = (R0 * G + C0) * 3, ci = (r * grid + c) * 8;
     for (let k = 0; k < 8; k++){
-      let d = 0;
+      let ee = 0, vv = 0, ev = 0;
       for (let h = 0; h < 3; h++){
         const pred = Math.max(0, af[h * 2] * refs[k * 3 + h] + af[h * 2 + 1]);
-        const mu = (s[k * 3 + h] + PRIOR * pred) / (sw[k] + PRIOR);
-        const e = (ring[o0 + h] - mu) / (NOISE_ABS + NOISE_REL * mu); d += e * e;
+        const mu = (s[k * 3 + h] + PRIOR * pred) / (sw[k] + PRIOR), sd = NOISE_ABS + NOISE_REL * mu;
+        // La misma luz sumada mueve mucho un tono oscuro y casi nada uno claro (gamma).
+        const e = (ring[o0 + h] - mu) / sd, v = VEIL * refs[WHITE * 3 + h] / 255 * 60 / (mu + 20) / sd;
+        ee += e * e; vv += v * v; ev += e * v;
       }
-      cost[ci + k] = d;
+      cost[ci + k] = ee - ev * ev / (1 + vv) + VEIL_LOGDET * Math.log(1 + vv);
     }
   }
   return cost;
@@ -242,14 +282,15 @@ function cellCosts(ring, labels, known, grid){
 
 /** Suma la evidencia de las capturas de una cara → etiqueta y margen por celda. */
 function fuse(costs, cells){
-  const labels = new Uint8Array(cells), margin = new Float32Array(cells);
+  const labels = new Uint8Array(cells), margin = new Float32Array(cells), sum = new Float64Array(8);
   for (let i = 0; i < cells; i++){
-    let b = 0, bd = Infinity, b2 = Infinity;
-    const mins = costs.map(c => { let m = Infinity; for (let k = 0; k < 8; k++) m = Math.min(m, c[i * 8 + k]); return m; });
-    for (let k = 0; k < 8; k++){
-      let d = 0; for (let j = 0; j < costs.length; j++) d += Math.min(COST_CAP, costs[j][i * 8 + k] - mins[j]);
-      if (d < bd){ b2 = bd; bd = d; b = k; } else if (d < b2) b2 = d;
+    const o = i * 8; sum.fill(0);
+    for (const c of costs){
+      let m = Infinity; for (let k = 0; k < 8; k++) if (c[o + k] < m) m = c[o + k];
+      for (let k = 0; k < 8; k++) sum[k] += Math.min(COST_CAP, c[o + k] - m);
     }
+    let b = 0, bd = Infinity, b2 = Infinity;
+    for (let k = 0; k < 8; k++){ const d = sum[k]; if (d < bd){ b2 = bd; bd = d; b = k; } else if (d < b2) b2 = d; }
     labels[i] = b; margin[i] = b2 - bd;
   }
   return { labels, margin };
@@ -260,9 +301,9 @@ function fuse(costs, cells){
 /** Mejor punto de partida de una captura: converge sola desde varios radios y se
  * queda con el que mejor EXPLICA lo observado (menor costo medio). */
 const START_RADII = [2, 3, 4], START_STEPS = 4;
-function settleCapture(ring, grid){
+function settleCapture(ring, grid, radii = START_RADII){
   let best = null, bestCost = Infinity;
-  for (const rad of START_RADII){
+  for (const rad of radii){
     let labels = initialLabels(ring, grid, rad), cost;
     for (let i = 0; i < START_STEPS; i++){ cost = cellCosts(ring, labels, null, grid); labels = fuse([cost], grid * grid).labels; }
     let sum = 0;
@@ -272,6 +313,18 @@ function settleCapture(ring, grid){
   return best;
 }
 
+/** Alineación, muestras y arranque de una captura, recordados mientras la captura exista: al sumar
+ * tomas de una cara (o juntar las seis) solo se trabaja sobre lo nuevo. */
+const prepared = new WeakMap();
+function prepare(canon, grid){
+  let byGrid = prepared.get(canon); if (!byGrid) prepared.set(canon, byGrid = new Map());
+  let p = byGrid.get(grid);
+  if (!p){
+    p = { ring: sampleRing(canon, grid, alignDataQuad(canon, grid).quad), start: null }; byGrid.set(grid, p);
+  }
+  return p;
+}
+
 /**
  * Prepara un lector sobre las capturas de una o más caras.
  * @param facesCanons array de caras; cada cara es un array de ≥1 capturas {data,size}.
@@ -279,8 +332,12 @@ function settleCapture(ring, grid){
 function createFieldReader(facesCanons, grid){
   const per = grid * grid;
   const rings = [], owner = [];
-  facesCanons.forEach((list, f) => list.forEach(canon => { rings.push(sampleRing(canon, grid, alignDataQuad(canon, grid).quad)); owner.push(f); }));
-  let labels = rings.map(r => settleCapture(r, grid)); // cada captura por su cuenta; luego, por cara
+  let labels = []; // cada captura arranca por su cuenta; luego, por cara
+  facesCanons.forEach((list, f) => list.forEach(canon => {
+    const p = prepare(canon, grid);
+    if (!p.start) p.start = settleCapture(p.ring, grid);
+    rings.push(p.ring); owner.push(f); labels.push(p.start);
+  }));
   let known = facesCanons.map(() => null);
   let faces = null;
   function step(){
@@ -324,16 +381,28 @@ function decodeSoftBlock(block, margins, k, parity){
   return null;
 }
 
-/** Cuántos bloques RS COMPLETOS de una cara validan si ocupa la posición `slot`. */
+/** Cuántos bloques RS COMPLETOS de una cara validan si ocupa la posición `slot`, y
+ * las celdas que esos bloques dan por seguras (known[i] = color+1, 0 si no se sabe). */
 function countFaceBlocks(face, grid, slot, parity){
   const { bytes, m } = bytesWithMargin(face.labels, face.margin);
   const { numBlocks, k } = effectiveCapacityForGrid(grid, parity);
+  const bits = new Int8Array(bytes.length * 8).fill(-1);
   let ok = 0, total = 0;
   for (let i = Math.ceil(slot * bytes.length / RS_N); (i + 1) * RS_N <= (slot + 1) * bytes.length && i < numBlocks; i++){
     const off = i * RS_N - slot * bytes.length; total++;
-    if (decodeSoftBlock(bytes.subarray(off, off + RS_N), m.subarray(off, off + RS_N), k, parity)) ok++;
+    const solved = decodeSoftBlock(bytes.subarray(off, off + RS_N), m.subarray(off, off + RS_N), k, parity);
+    if (solved){ ok++; spreadBits(bits, off, rsEncodeBlock(solved.data, parity)); }
   }
-  return { ok, total };
+  return { ok, total, known: () => knownCells(bits, 0, face.labels.length) };
+}
+function spreadBits(bits, off, block){ block.forEach((v, q) => { for (let b = 0; b < 8; b++) bits[(off + q) * 8 + b] = (v >> (7 - b)) & 1; }); }
+function knownCells(bits, first, cells){
+  const known = new Uint8Array(cells);
+  for (let i = 0; i < cells; i++){
+    const p = (first + i) * 3;
+    if (bits[p] >= 0 && bits[p + 1] >= 0 && bits[p + 2] >= 0) known[i] = bits[p] * 4 + bits[p + 1] * 2 + bits[p + 2] + 1;
+  }
+  return known;
 }
 
 /** Mejor asignación cara→posición por bloques validados (DP sobre subconjuntos). */
@@ -371,11 +440,12 @@ export function readCubeByField(facesCanons, grid, parities){
     const { numBlocks, k, usable, raw } = effectiveCapacityForGrid(grid, parity);
     const order = bestAssignment(snapshot, grid, parity);
     const solved = new Array(numBlocks).fill(null);
-    let faces = snapshot, count = 0;
+    let faces = snapshot, count = 0, doubt = null;
     for (let round = 0; round < 5; round++){
       const labels = new Uint8Array(reader.per * 6), margin = new Float32Array(reader.per * 6);
       order.forEach((f, slot) => { labels.set(faces[f].labels, slot * reader.per); margin.set(faces[f].margin, slot * reader.per); });
       const { bytes, m } = bytesWithMargin(labels, margin);
+      doubt = m;
       for (let i = 0; i < numBlocks; i++){
         if (!solved[i]) solved[i] = decodeSoftBlock(bytes.subarray(i * RS_N, (i + 1) * RS_N), m.subarray(i * RS_N, (i + 1) * RS_N), k, parity);
       }
@@ -390,31 +460,31 @@ export function readCubeByField(facesCanons, grid, parities){
       count = now;
       // Los bloques validados pasan a ser celdas conocidas y se relee el resto.
       const bits = new Int8Array(raw * 8).fill(-1);
-      solved.forEach((s, i) => { if (s) rsEncodeBlock(s.data, parity).forEach((v, q) => { for (let b = 0; b < 8; b++) bits[(i * RS_N + q) * 8 + b] = (v >> (7 - b)) & 1; }); });
-      const known = facesCanons.map(() => new Uint8Array(reader.per));
-      order.forEach((f, slot) => {
-        for (let i = 0; i < reader.per; i++){
-          const p = (slot * reader.per + i) * 3;
-          if (bits[p] >= 0 && bits[p + 1] >= 0 && bits[p + 2] >= 0) known[f][i] = bits[p] * 4 + bits[p + 1] * 2 + bits[p + 2] + 1;
-        }
-      });
+      solved.forEach((s, i) => { if (s) spreadBits(bits, i * RS_N, rsEncodeBlock(s.data, parity)); });
+      const known = facesCanons.map(() => null);
+      order.forEach((f, slot) => { known[f] = knownCells(bits, slot * reader.per, reader.per); });
       reader.setKnown(known);
       faces = reader.run(3);
     }
     reader.setKnown(facesCanons.map(() => null));
     const failed = []; solved.forEach((s, i) => { if (!s) failed.push(i); });
-    if (!bestFail || failed.length < bestFail.failed.length) bestFail = { failed, numBlocks, parity, order, ...perFace(failed, numBlocks, grid, order) };
+    if (!bestFail || failed.length < bestFail.failed.length) bestFail = { failed, numBlocks, parity, order, ...perFace(failed, numBlocks, grid, order, doubt) };
   }
   return bestFail;
 }
 
-/** Reparte los bloques fallidos entre las CARAS DE ENTRADA que tocan. */
-function perFace(failed, numBlocks, grid, order){
+/** Reparte los bloques fallidos entre las CARAS DE ENTRADA. Si un bloque cruza de una
+ * cara a otra, se culpa a la que tiene los bytes más dudosos en él. */
+function perFace(failed, numBlocks, grid, order, margins){
   const bytesPerFace = grid * grid * 3 / 8, perFaceFailed = new Array(6).fill(0), perFaceTotal = new Array(6).fill(0);
   const bad = new Set(failed);
   for (let i = 0; i < numBlocks; i++){
-    const f = order[Math.min(5, Math.floor((i * RS_N + RS_N / 2) / bytesPerFace))];
-    perFaceTotal[f]++; if (bad.has(i)) perFaceFailed[f]++;
+    const slotOf = byte => Math.min(5, Math.floor(byte / bytesPerFace));
+    perFaceTotal[order[slotOf(i * RS_N + RS_N / 2)]]++;
+    if (!bad.has(i)) continue;
+    const blame = new Float64Array(6); blame[slotOf(i * RS_N + RS_N / 2)] = 1e-6;
+    for (let b = i * RS_N; b < (i + 1) * RS_N; b++) blame[slotOf(b)] += 1 / (1 + margins[b]);
+    perFaceFailed[order[blame.indexOf(Math.max(...blame))]]++;
   }
   return { perFaceFailed, perFaceTotal };
 }
@@ -426,15 +496,32 @@ function perFace(failed, numBlocks, grid, order){
  * @param canons capturas de la misma cara. @returns { ok, okBlocks, total, slot, grid }
  */
 export function checkFace(canons, slotHint, tiers, paritiesForGrid){
-  let best = null;
-  for (const { key, grid } of rankTiers(canons.slice(0, 1), tiers)){
-    const [face] = createFieldReader([canons], grid).run(2);
+  let best = null, sure = null;
+  const judge = (face, key, grid) => {
     for (const parity of paritiesForGrid(grid)){
       for (const slot of [slotHint, 0, 1, 2, 3, 4, 5]){
-        const { ok, total } = countFaceBlocks(face, grid, slot, parity);
-        if (!best || ok / total > best.okBlocks / best.total + 1e-9) best = { okBlocks: ok, total, slot, grid, tier: key, parity };
-        if (ok === total) return { ok: true, ...best };
+        const { ok, total, known } = countFaceBlocks(face, grid, slot, parity);
+        if (!best || ok / total > best.okBlocks / best.total + 1e-9){ best = { okBlocks: ok, total, slot, grid, tier: key, parity }; sure = known; }
+        if (ok === total) return true;
+        if (ok) break; // un bloque válido ya prueba la posición: no hace falta probar otras
       }
+    }
+    return false;
+  };
+  for (const { key, grid } of rankTiers(canons.slice(0, 1), tiers)){
+    // Lo habitual: la toma nueva basta con un solo arranque. El trabajo completo (tres
+    // arranques y suma de tomas) se paga solo si eso no valida.
+    const first = prepare(canons[0], grid);
+    if (!first.start){
+      const labels = settleCapture(first.ring, grid, START_RADII.slice(1, 2)), face = fuse([cellCosts(first.ring, labels, null, grid)], grid * grid);
+      if (judge(face, key, grid)){ first.start = face.labels; return { ok: true, ...best }; }
+    }
+    const reader = createFieldReader([canons], grid);
+    if (judge(reader.run(2)[0], key, grid)) return { ok: true, ...best };
+    // Los bloques que ya validan son colores SEGUROS: se relee el resto apoyándose en ellos.
+    for (let round = 0, had = 0; round < 3 && best.grid === grid && best.okBlocks > had; round++){
+      had = best.okBlocks; reader.setKnown([sure()]);
+      if (judge(reader.run(2)[0], key, grid)) return { ok: true, ...best };
     }
   }
   return { ok: false, ...best };

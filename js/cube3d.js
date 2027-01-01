@@ -411,14 +411,20 @@ function searchTile(sample, corners, darkThr, guard, shrinks, fineDegs){
 /** Endereza la baldosa a un cuadrado canónico (sin rotación) para muestrear
  * después a cualquier capacidad. Devuelve { data, size }. */
 export function warpToCanonical(data, w, h, corners, rotation, outSize = 600){
-  const sample = makeSampler(data, w, h, corners);
+  const H = computeHomography([[0, 0], [1, 0], [1, 1], [0, 1]], corners);
   const out = new Uint8ClampedArray(outSize * outSize * 4);
-  for (let oy = 0; oy < outSize; oy++){
-    for (let ox = 0; ox < outSize; ox++){
-      const [rx, ry] = rotPoint(ox / outSize, oy / outSize, rotation);
-      const rgb = sample(rx, ry);
-      const di = (oy * outSize + ox) * 4;
-      out[di] = rgb[0]; out[di + 1] = rgb[1]; out[di + 2] = rgb[2]; out[di + 3] = 255;
+  // El giro de 90°·rotation es una transformación afín: se saca de tres puntos.
+  const o = rotPoint(0, 0, rotation), ux = rotPoint(1, 0, rotation), uy = rotPoint(0, 1, rotation);
+  const ax = ux[0] - o[0], ay = ux[1] - o[1], bx = uy[0] - o[0], by = uy[1] - o[1];
+  for (let oy = 0, di = 0; oy < outSize; oy++){
+    const v = oy / outSize;
+    for (let ox = 0; ox < outSize; ox++, di += 4){
+      const u = ox / outSize, x = o[0] + ax * u + bx * v, y = o[1] + ay * u + by * v;
+      const q = H[6] * x + H[7] * y + H[8];
+      const px = Math.max(0, Math.min(w - 1, Math.round((H[0] * x + H[1] * y + H[2]) / q)));
+      const py = Math.max(0, Math.min(h - 1, Math.round((H[3] * x + H[4] * y + H[5]) / q)));
+      const i = (py * w + px) * 4;
+      out[di] = data[i]; out[di + 1] = data[i + 1]; out[di + 2] = data[i + 2]; out[di + 3] = 255;
     }
   }
   return { data: out, size: outSize };
@@ -935,105 +941,128 @@ export function straightenTile(data, w, h, det, guide){
     const again = warp();
     if (again.i.ok){ canon = again.c; id = again.i; }
   }
-  // Último recurso: lo de siempre no leyó las marcas, o leyó una cara que contradice a
-  // la baldosa ya comprobada marca por marca (cuadro torcido sobre el cuerpo negro).
-  if (det.inBody && (!id.ok || id.faceIndex !== det.inBody.faceIndex)) return straightenTile(data, w, h, det.inBody, guide);
   return { canon, id };
 }
 
-/* ---- Segunda zona de encuadre: el borde negro del CUERPO impreso en 3D ----
-   Si la guía se coloca sobre el contorno del cubo, la baldosa queda en ~0.65 de la
-   guía y rodeada de plástico negro: ahí casi cualquier punto "es marco", así que
-   detectTile da un cuadro falso y el afinado, que entra desde fuera, se engancha en
-   la ventana. Aquí se busca al revés, del CENTRO hacia fuera: mosaico → banda blanca
-   → fin de la banda (= borde interior del marco impreso). El recorrido termina ahí,
-   así que nunca llega al plástico ni a los puntos tipo dado de sus esquinas. */
+/* ---- Detección del escáner en vivo: del CENTRO hacia fuera ----
+   Se recorre mosaico → banda blanca → fin de la banda, que es el borde interior del
+   marco impreso. Como el recorrido termina ahí, da igual lo que haya más allá: papel,
+   mesa, pantalla, el cuerpo negro del cubo 3D o sus puntos tipo dado. Por eso sirve lo
+   mismo con la guía sobre el marco del sticker que sobre el borde exterior del cubo, y
+   da las esquinas reales (con giro y perspectiva) de una vez: ~0.3 ms frente a los
+   ~25 ms de probar escalas, giros y corrimientos con detectTile sobre plástico negro,
+   donde casi cualquier punto "parece marco". */
 
-/** Desde (x0,y0) hacia fuera: punto donde TERMINA la banda blanca, o null. La racha
- * blanca debe medir una fracción del camino recorrido (banda + separación ≈ 0.30);
- * las que corta una marca (finder, bit de identidad) son más cortas y se descartan.
- * `minEnd` ignora los bordes pálidos entre celdas pegadas al centro. */
-function scanBandEnd(data, w, h, x0, y0, dx, dy, white, minEnd){
-  let run = 0, sum = 0, drop = 0;
-  for (let s = 0; ; s++){
+// Cuánto debe caer el brillo para dar por terminada la banda. Con acrílico no hay un
+// valor único: su canto deja una franja de SOMBRA dentro de la banda (parece el marco
+// sin serlo) y su reflejo AGRISA el marco (apenas se distingue de la banda). Se anotan
+// los finales posibles y deciden las marcas impresas.
+const BAND_DROPS = [0.82, 0.7, 0.5];
+
+/** Desde (x0,y0) hacia fuera: dónde TERMINA la banda blanca según cada caída de
+ * BAND_DROPS (null si no se ve). La racha blanca debe medir una fracción del camino
+ * recorrido (banda + separación ≈ 0.30); las que corta una marca (finder, bit de
+ * identidad) miden menos de 0.155 y se descartan. `minEnd` ignora los bordes pálidos entre
+ * celdas pegadas al centro. */
+function scanBandEnds(data, w, h, x0, y0, dx, dy, white, minEnd){
+  const ends = BAND_DROPS.map(() => null);
+  let level = 0, run = 0, sum = 0, drop = 0;
+  for (let s = 0; level < ends.length; s++){
     const x = Math.round(x0 + dx * s), y = Math.round(y0 + dy * s);
-    if (x < 0 || x >= w || y < 0 || y >= h) return null;
+    if (x < 0 || x >= w || y < 0 || y >= h) break;
     const i = (y * w + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2];
     const l = 0.299 * r + 0.587 * g + 0.114 * b, mx = Math.max(r, g, b);
     const pale = mx - Math.min(r, g, b) < mx * 0.3;
     // "Blanco" se compara con la propia racha: la luz cambia de un lado a otro.
-    if (pale && l > (run ? sum / run * 0.82 : white * 0.62)){ run++; sum += l; drop = 0; continue; }
+    if (level || (pale && l > (run ? sum / run * BAND_DROPS[0] : white * 0.62))){
+      if (!level){ run++; sum += l; drop = 0; continue; }
+      if (l > sum / run * BAND_DROPS[level]){ drop = 0; continue; }
+    }
     if (!run || ++drop < 3) continue;
     const end = s - 2;
-    if (end > minEnd && run > end * 0.2) return [x0 + dx * (end - 0.5), y0 + dy * (end - 0.5)];
-    run = 0; sum = 0; drop = 0;
+    if (!level && !(end > minEnd && run > end * 0.2)){ run = 0; sum = 0; drop = 0; continue; }
+    // Una caída brusca cruza varios niveles en el mismo punto.
+    while (level < ends.length && l <= sum / run * BAND_DROPS[level]) ends[level++] = [x0 + dx * (end - 0.5), y0 + dy * (end - 0.5)];
+    if (!level) ends[level++] = [x0 + dx * (end - 0.5), y0 + dy * (end - 0.5)]; // cambió el tono, no el brillo
+    drop = 0;
   }
+  return ends;
 }
 
-/** Busca la baldosa dentro del cuerpo negro del cubo. Mismo formato que detectTile,
- * con `exact: true` (las esquinas ya son las reales, con perspectiva). Exige TODAS
- * las marcas y ver el cuerpo oscuro alrededor: en papel o pantalla no se activa. */
-export function detectTileInBody(data, w, h, guide){
+/** Mismo formato que detectTile, con `exact: true` (las esquinas ya son las reales).
+ * Exige TODAS las marcas en su sitio, así que no inventa caras. */
+export function detectFromCenter(data, w, h, guide){
+  const none = { ok: false };
   const gs = guide[1][0] - guide[0][0], cx = (guide[0][0] + guide[2][0]) / 2, cy = (guide[0][1] + guide[2][1]) / 2;
   const lum = [];
   for (let y = -14; y <= 14; y++) for (let x = -14; x <= 14; x++) lum.push(lumaAt(data, w, cx + x * gs / 42, cy + y * gs / 42));
   lum.sort((a, b) => a - b);
   const white = lum[(lum.length * 0.95) | 0];
-  if (white < 60) return { ok: false };
+  if (white < 60) return none;
 
-  const sides = [[], [], [], []]; // izquierda, derecha, arriba, abajo
+  // Rectas candidatas de cada lado: izquierda, derecha, arriba, abajo.
+  const points = [0, 1, 2, 3].map(() => BAND_DROPS.map(() => []));
   for (let k = -7; k <= 7; k++){
     const o = k * gs * 0.03;
     [[cx, cy + o, -1, 0], [cx, cy + o, 1, 0], [cx + o, cy, 0, -1], [cx + o, cy, 0, 1]].forEach((ray, i) => {
-      const p = scanBandEnd(data, w, h, ...ray, white, gs * 0.12);
-      if (p) sides[i].push(p);
+      scanBandEnds(data, w, h, ...ray, white, gs * 0.12).forEach((p, level) => { if (p) points[i][level].push(p); });
     });
   }
-  if (sides.some(s => s.length < 5)) return { ok: false };
   const tol = Math.max(2, gs * 0.006);
-  const [left, right, top, bot] = sides.map((s, i) => fitLineRobust(s, i < 2 ? 'xy' : 'yx', tol));
-  if (!left || !right || !top || !bot) return { ok: false };
-  const inner = [intersect(left, top), intersect(right, top), intersect(right, bot), intersect(left, bot)];
-  if (inner.some(c => !c)) return { ok: false };
-  const len = inner.map((c, i) => Math.hypot(c[0] - inner[(i + 1) % 4][0], c[1] - inner[(i + 1) % 4][1]));
-  if (Math.min(...len) < gs * 0.38 || Math.max(...len) > Math.min(...len) * 1.25) return { ok: false };
-  const Hci = computeHomography([[F, F], [1 - F, F], [1 - F, 1 - F], [F, 1 - F]], inner);
-  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => applyHomography(Hci, x, y));
+  const lines = points.map((levels, i) => {
+    const list = [], mid = i < 2 ? cy : cx;
+    for (const pts of levels){
+      if (pts.length < 5) continue;
+      const line = fitLineRobust(pts, i < 2 ? 'xy' : 'yx', tol); if (!line) continue;
+      if (!list.some(q => Math.abs((q[0] - line[0]) * mid + q[1] - line[1]) < gs * 0.008)) list.push(line);
+    }
+    return list;
+  });
 
-  const sample = makeSampler(data, w, h, corners);
-  const at = ([x, y], k) => luma(sample.avg(...rotPoint(x, y, k), 0.012));
-  const band = BAND_POINTS.map(p => at(p, 0)).sort((a, b) => a - b);
-  const ref = (band[2] + band[3]) / 2;
-  // Cuerpo negro justo por fuera de la baldosa, a media altura de cada lado (los
-  // puntos tipo dado están en las esquinas). Un lado puede fallar por un brillo.
-  const body = [[0.5, -0.09], [0.5, 1.09], [-0.09, 0.5], [1.09, 0.5]].filter(p => at(p, 0) < ref * 0.6).length;
-  if (body < 3) return { ok: false };
-  // El velo del acrílico agrisa las marcas: basta con que se separen de la banda.
-  const dark = (p, k) => at(p, k) < ref * 0.82;
-  for (let k = 0; k < 4; k++){
-    if (!FINDER_CENTERS.every((p, i) => dark(p, k) === CANONICAL_DARK[i])) continue;
-    if (BAND_POINTS.some(p => dark(p, k))) continue;
-    let faceIndex = 0;
-    for (const x of ID_BIT_X) faceIndex = (faceIndex << 1) | (dark([x, ID_BIT_Y], k) ? 1 : 0);
-    if (faceIndex < FACE_COUNT) return { ok: true, faceIndex, rotation: k, corners, band: true, exact: true };
+  let best = none, bestFit = 0;
+  for (const left of lines[0]) for (const right of lines[1]) for (const top of lines[2]) for (const bot of lines[3]){
+    const inner = [intersect(left, top), intersect(right, top), intersect(right, bot), intersect(left, bot)];
+    if (inner.some(c => !c)) continue;
+    const len = inner.map((c, i) => Math.hypot(c[0] - inner[(i + 1) % 4][0], c[1] - inner[(i + 1) % 4][1]));
+    if (Math.min(...len) < gs * 0.38 || Math.max(...len) > Math.min(...len) * 1.25) continue;
+    const Hci = computeHomography([[F, F], [1 - F, F], [1 - F, 1 - F], [F, 1 - F]], inner);
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => applyHomography(Hci, x, y));
+    const marks = readMarks(makeSampler(data, w, h, corners));
+    if (marks && marks.fit > bestFit){ bestFit = marks.fit; best = { ok: true, faceIndex: marks.faceIndex, rotation: marks.rotation, corners, band: true, exact: true }; }
   }
-  return { ok: false };
+  return best;
 }
 
-/** Detección del escáner en vivo: las dos zonas de encuadre. Manda detectTile, igual
- * que siempre; la búsqueda en el cuerpo solo lo releva si no encontró nada o si dio
- * un cuadro que no coincide con la baldosa comprobada marca por marca. */
-export function detectFace(data, w, h, guide){
-  const det = detectTile(data, w, h, guide);
-  const inBody = detectTileInBody(data, w, h, guide);
-  if (!inBody.ok) return det;
-  if (det.ok && det.rotation === inBody.rotation){
-    // Centro y tamaño, no esquinas: el cuadro de detectTile no lleva el giro de la mano.
-    const box = q => { const d = (i, j) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]); return { x: (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, y: (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, side: (d(0, 1) + d(1, 2) + d(2, 3) + d(3, 0)) / 4 }; };
-    const a = box(det.corners), b = box(inBody.corners);
-    if (Math.hypot(a.x - b.x, a.y - b.y) < b.side * 0.1 && Math.abs(a.side / b.side - 1) < 0.13) return { ...det, inBody }; // misma baldosa: sigue la ruta de siempre
+/** Marcas impresas vistas a través de un cuadro candidato: { rotation, faceIndex, fit }
+ * o null si alguna no está. `fit` = lo ajustados que caen los bordes de los finders,
+ * que es lo que distingue el cuadro exacto de uno corrido unos puntos. */
+function readMarks(sample){
+  const FIN = FINDER / 2 + 0.018, GAP = 0.04; // del centro de un finder / de un bit al blanco contiguo
+  for (let k = 0; k < 4; k++){
+    const at = (x, y, r) => luma(sample.avg(...rotPoint(x, y, k), r));
+    // Cada marca se compara con el blanco que tiene AL LADO: el acrílico agrisa unas y
+    // su canto deja otras en sombra, así que un blanco común a toda la cara no sirve.
+    const white = FINDER_CENTERS.map(([x, y]) => (at(x + (x < 0.5 ? FIN : -FIN), y, 0.006) + at(x, y + (y < 0.5 ? FIN : -FIN), 0.006)) / 2);
+    const mark = FINDER_CENTERS.map(([x, y]) => at(x, y, 0.012));
+    if (!mark.every((m, i) => (m < white[i] * 0.82) === CANONICAL_DARK[i])) continue;
+    let faceIndex = 0;
+    for (const x of ID_BIT_X) faceIndex = (faceIndex << 1) | (at(x, ID_BIT_Y, 0.008) < (at(x - GAP, ID_BIT_Y, 0.004) + at(x + GAP, ID_BIT_Y, 0.004)) / 2 * 0.82 ? 1 : 0);
+    if (faceIndex >= FACE_COUNT) continue;
+    let fit = 0, seen = 0;
+    FINDER_CENTERS.forEach(([x, y], i) => {
+      if (!CANONICAL_DARK[i]) return;
+      for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]){
+        const edge = d => at(x + ux * (FINDER / 2 + d), y + uy * (FINDER / 2 + d), 0);
+        const inside = edge(-0.01), step = edge(0.01) - inside;
+        seen += Math.max(0, Math.min(1, step / Math.max(20, white[i] - mark[i])));
+        if (step < (white[i] - mark[i]) * 0.3) continue;
+        // Justo en el borde el brillo está a medio camino: premia el cuadro exacto.
+        fit += 1 - Math.min(0.9, 2 * Math.abs((edge(0) - inside) / step - 0.5));
+      }
+    });
+    if (seen > 5) return { rotation: k, faceIndex, fit }; // cerca de la mitad de los 12 bordes en su sitio
   }
-  return inBody;
+  return null;
 }
 
 // Compuerta de reflejo al capturar una cara. Un reflejo especular de luz revienta
@@ -1349,6 +1378,18 @@ export function decodeCanonicalFaces(canonByFace, tiers, opts = {}){
   throw new Error('No se pudo reconstruir el cubo con ninguna capacidad. Reescanea las caras con buena luz.');
 }
 
+/** Une seis caras que ya validaron cada una por su cuenta (ver checkCapturedFace): solo
+ * quedan por resolver los pocos bloques repartidos entre dos caras. Va directo a la
+ * lectura por zonas, sin los modos ni permutaciones de decodeCanonicalFaces. */
+export function joinProvenFaces(canonByFace, tiers, extras = {}){
+  const captures = Array.from({ length: FACE_COUNT }, (_, f) => [canonByFace[f], ...(extras[f] || [])]);
+  for (const { key, grid } of rankTiers(captures.map(c => c[0]), tiers)){
+    const r = readCubeByField(captures, grid, parityCandidatesForGrid(grid));
+    if (r && r.payload) return { payload: r.payload, totalCorrected: r.totalCorrected, grid, tier: key, parity: r.parity };
+  }
+  throw new Error('Falta un bloque compartido entre dos caras.');
+}
+
 /** A qué cara pertenece (mayormente) un bloque Reed-Solomon. Cada bloque son
  * RS_N bytes contiguos del flujo de colores; tomo el byte central, lo convierto
  * a celda (3 bits/celda) y de ahí a cara (grid*grid celdas por cara). */
@@ -1359,12 +1400,28 @@ function blockFaceIndex(blockIdx, grid){
   return Math.max(0, Math.min(FACE_COUNT - 1, Math.floor(midCell / per)));
 }
 
+/** Bloques dañados por cara según la lectura por zonas: con velo de luz, la única que
+ * señala QUÉ cara es la culpable (las demás dan "todo mal"). */
+function fieldReport(canonByFace, tiers, extras, best){
+  const tiles = Array.from({ length: FACE_COUNT }, (_, f) => canonByFace[f]);
+  if (!tiles.every(Boolean)) return best;
+  for (const { key, grid } of rankTiers(tiles, tiers)){
+    const r = readCubeByField(tiles.map((c, f) => [c, ...(extras[f] || [])]), grid, parityCandidatesForGrid(grid));
+    if (r && !r.payload && (!best || r.failed.length < best.failedBlocks)){
+      best = { tier: key, grid, parity: r.parity, numBlocks: r.numBlocks, failedBlocks: r.failed.length, perFaceFailed: r.perFaceFailed, perFaceTotal: r.perFaceTotal };
+    }
+  }
+  return best;
+}
+
 /** Diagnóstico cuando el descifrado falla: prueba cada capacidad SIN lanzar y
  * cuenta, por cara, cuántos bloques RS quedan irrecuperables. Devuelve el reporte
  * de la capacidad con menos bloques dañados (la más probable), o null si ni
  * siquiera se pudo muestrear. No cambia el pipeline de descifrado. */
 export function diagnoseCanonicalFaces(canonByFace, tiers, extras = {}){
-  let best = null;
+  let best = fieldReport(canonByFace, tiers, extras, null);
+  // Casi todo legible: ya se sabe qué falla, sin pagar los lectores lentos.
+  if (best && best.failedBlocks < best.numBlocks / 4) return best;
   for (const adaptive of [false, true]){
   for (const tierKey of Object.keys(tiers)){
     const grid = tiers[tierKey].grid;
@@ -1396,17 +1453,6 @@ export function diagnoseCanonicalFaces(canonByFace, tiers, extras = {}){
       if (!best || report.failedBlocks < best.failedBlocks) best = report;
     }
   }
-  }
-  // Con velo de luz los lectores de arriba dan "todo mal" y no dicen QUÉ cara es la
-  // culpable; la lectura por zonas sí la señala.
-  if (!best || best.failedBlocks > 0){
-    const tiles = Array.from({ length: FACE_COUNT }, (_, f) => canonByFace[f]);
-    if (tiles.every(Boolean)) for (const { key, grid } of rankTiers(tiles, tiers)){
-      const r = readCubeByField(tiles.map((c, f) => [c, ...(extras[f] || [])]), grid, parityCandidatesForGrid(grid));
-      if (r && !r.payload && (!best || r.failed.length < best.failedBlocks)){
-        best = { tier: key, grid, parity: r.parity, numBlocks: r.numBlocks, failedBlocks: r.failed.length, perFaceFailed: r.perFaceFailed, perFaceTotal: r.perFaceTotal };
-      }
-    }
   }
   return best;
 }

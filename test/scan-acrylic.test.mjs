@@ -54,8 +54,9 @@ test('REAL: también con todas las etiquetas de cara revueltas', () => {
   ord.forEach((f, slot) => { by[slot] = acr[f]; if (f === 1 || f === 3) extras[slot] = [jul[f]]; });
   assert.equal(sha(Q.decodeCanonicalFaces(by, C.TIERS, { extras }).payload), TRUTH);
 });
-test('REAL: comprobación por cara al capturar (1,3,5,6 bien; 2 y 4 piden otra toma)', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map(f => Q.checkCapturedFace([acr[f]], f, C.TIERS).ok), [true, false, true, false, true, true]);
+test('REAL: comprobación por cara al capturar (con UNA toma se leen todas menos la 2, que pide otra)', () => {
+  // Hasta v34 tampoco la 4: negro y azul con reflejo se leían como verde.
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(f => Q.checkCapturedFace([acr[f]], f, C.TIERS).ok), [true, false, true, true, true, true]);
   for (const f of [1, 3]) assert.equal(Q.checkCapturedFace([acr[f], jul[f]], f, C.TIERS).ok, true, `cara ${f + 1} con dos tomas`);
 });
 test('REAL: la misma cara se reconoce aunque cambie el velo; caras distintas, nunca', () => {
