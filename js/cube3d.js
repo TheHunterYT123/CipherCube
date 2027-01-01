@@ -915,6 +915,10 @@ function uprightTile(canon){
  * Si las marcas no quedan en su sitio (inclinación fuerte, cuadro inicial lejos del
  * real), afina OTRA vez partiendo de las esquinas ya mejoradas. */
 export function straightenTile(data, w, h, det, guide){
+  if (det.exact){ // ya trae las esquinas reales: afinar desde fuera las estropearía
+    const canon = warpToCanonical(data, w, h, det.corners, det.rotation);
+    return { canon, id: readCanonicalFaceId(canon) };
+  }
   const trust = { trustCorners: !!det.corners };
   let corners = refineTileCorners(data, w, h, det.corners || guide, det.rotation, trust);
   const warp = () => {
@@ -931,7 +935,105 @@ export function straightenTile(data, w, h, det, guide){
     const again = warp();
     if (again.i.ok){ canon = again.c; id = again.i; }
   }
+  // Último recurso: lo de siempre no leyó las marcas, o leyó una cara que contradice a
+  // la baldosa ya comprobada marca por marca (cuadro torcido sobre el cuerpo negro).
+  if (det.inBody && (!id.ok || id.faceIndex !== det.inBody.faceIndex)) return straightenTile(data, w, h, det.inBody, guide);
   return { canon, id };
+}
+
+/* ---- Segunda zona de encuadre: el borde negro del CUERPO impreso en 3D ----
+   Si la guía se coloca sobre el contorno del cubo, la baldosa queda en ~0.65 de la
+   guía y rodeada de plástico negro: ahí casi cualquier punto "es marco", así que
+   detectTile da un cuadro falso y el afinado, que entra desde fuera, se engancha en
+   la ventana. Aquí se busca al revés, del CENTRO hacia fuera: mosaico → banda blanca
+   → fin de la banda (= borde interior del marco impreso). El recorrido termina ahí,
+   así que nunca llega al plástico ni a los puntos tipo dado de sus esquinas. */
+
+/** Desde (x0,y0) hacia fuera: punto donde TERMINA la banda blanca, o null. La racha
+ * blanca debe medir una fracción del camino recorrido (banda + separación ≈ 0.30);
+ * las que corta una marca (finder, bit de identidad) son más cortas y se descartan.
+ * `minEnd` ignora los bordes pálidos entre celdas pegadas al centro. */
+function scanBandEnd(data, w, h, x0, y0, dx, dy, white, minEnd){
+  let run = 0, sum = 0, drop = 0;
+  for (let s = 0; ; s++){
+    const x = Math.round(x0 + dx * s), y = Math.round(y0 + dy * s);
+    if (x < 0 || x >= w || y < 0 || y >= h) return null;
+    const i = (y * w + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2];
+    const l = 0.299 * r + 0.587 * g + 0.114 * b, mx = Math.max(r, g, b);
+    const pale = mx - Math.min(r, g, b) < mx * 0.3;
+    // "Blanco" se compara con la propia racha: la luz cambia de un lado a otro.
+    if (pale && l > (run ? sum / run * 0.82 : white * 0.62)){ run++; sum += l; drop = 0; continue; }
+    if (!run || ++drop < 3) continue;
+    const end = s - 2;
+    if (end > minEnd && run > end * 0.2) return [x0 + dx * (end - 0.5), y0 + dy * (end - 0.5)];
+    run = 0; sum = 0; drop = 0;
+  }
+}
+
+/** Busca la baldosa dentro del cuerpo negro del cubo. Mismo formato que detectTile,
+ * con `exact: true` (las esquinas ya son las reales, con perspectiva). Exige TODAS
+ * las marcas y ver el cuerpo oscuro alrededor: en papel o pantalla no se activa. */
+export function detectTileInBody(data, w, h, guide){
+  const gs = guide[1][0] - guide[0][0], cx = (guide[0][0] + guide[2][0]) / 2, cy = (guide[0][1] + guide[2][1]) / 2;
+  const lum = [];
+  for (let y = -14; y <= 14; y++) for (let x = -14; x <= 14; x++) lum.push(lumaAt(data, w, cx + x * gs / 42, cy + y * gs / 42));
+  lum.sort((a, b) => a - b);
+  const white = lum[(lum.length * 0.95) | 0];
+  if (white < 60) return { ok: false };
+
+  const sides = [[], [], [], []]; // izquierda, derecha, arriba, abajo
+  for (let k = -7; k <= 7; k++){
+    const o = k * gs * 0.03;
+    [[cx, cy + o, -1, 0], [cx, cy + o, 1, 0], [cx + o, cy, 0, -1], [cx + o, cy, 0, 1]].forEach((ray, i) => {
+      const p = scanBandEnd(data, w, h, ...ray, white, gs * 0.12);
+      if (p) sides[i].push(p);
+    });
+  }
+  if (sides.some(s => s.length < 5)) return { ok: false };
+  const tol = Math.max(2, gs * 0.006);
+  const [left, right, top, bot] = sides.map((s, i) => fitLineRobust(s, i < 2 ? 'xy' : 'yx', tol));
+  if (!left || !right || !top || !bot) return { ok: false };
+  const inner = [intersect(left, top), intersect(right, top), intersect(right, bot), intersect(left, bot)];
+  if (inner.some(c => !c)) return { ok: false };
+  const len = inner.map((c, i) => Math.hypot(c[0] - inner[(i + 1) % 4][0], c[1] - inner[(i + 1) % 4][1]));
+  if (Math.min(...len) < gs * 0.38 || Math.max(...len) > Math.min(...len) * 1.25) return { ok: false };
+  const Hci = computeHomography([[F, F], [1 - F, F], [1 - F, 1 - F], [F, 1 - F]], inner);
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => applyHomography(Hci, x, y));
+
+  const sample = makeSampler(data, w, h, corners);
+  const at = ([x, y], k) => luma(sample.avg(...rotPoint(x, y, k), 0.012));
+  const band = BAND_POINTS.map(p => at(p, 0)).sort((a, b) => a - b);
+  const ref = (band[2] + band[3]) / 2;
+  // Cuerpo negro justo por fuera de la baldosa, a media altura de cada lado (los
+  // puntos tipo dado están en las esquinas). Un lado puede fallar por un brillo.
+  const body = [[0.5, -0.09], [0.5, 1.09], [-0.09, 0.5], [1.09, 0.5]].filter(p => at(p, 0) < ref * 0.6).length;
+  if (body < 3) return { ok: false };
+  // El velo del acrílico agrisa las marcas: basta con que se separen de la banda.
+  const dark = (p, k) => at(p, k) < ref * 0.82;
+  for (let k = 0; k < 4; k++){
+    if (!FINDER_CENTERS.every((p, i) => dark(p, k) === CANONICAL_DARK[i])) continue;
+    if (BAND_POINTS.some(p => dark(p, k))) continue;
+    let faceIndex = 0;
+    for (const x of ID_BIT_X) faceIndex = (faceIndex << 1) | (dark([x, ID_BIT_Y], k) ? 1 : 0);
+    if (faceIndex < FACE_COUNT) return { ok: true, faceIndex, rotation: k, corners, band: true, exact: true };
+  }
+  return { ok: false };
+}
+
+/** Detección del escáner en vivo: las dos zonas de encuadre. Manda detectTile, igual
+ * que siempre; la búsqueda en el cuerpo solo lo releva si no encontró nada o si dio
+ * un cuadro que no coincide con la baldosa comprobada marca por marca. */
+export function detectFace(data, w, h, guide){
+  const det = detectTile(data, w, h, guide);
+  const inBody = detectTileInBody(data, w, h, guide);
+  if (!inBody.ok) return det;
+  if (det.ok && det.rotation === inBody.rotation){
+    // Centro y tamaño, no esquinas: el cuadro de detectTile no lleva el giro de la mano.
+    const box = q => { const d = (i, j) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]); return { x: (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, y: (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, side: (d(0, 1) + d(1, 2) + d(2, 3) + d(3, 0)) / 4 }; };
+    const a = box(det.corners), b = box(inBody.corners);
+    if (Math.hypot(a.x - b.x, a.y - b.y) < b.side * 0.1 && Math.abs(a.side / b.side - 1) < 0.13) return { ...det, inBody }; // misma baldosa: sigue la ruta de siempre
+  }
+  return inBody;
 }
 
 // Compuerta de reflejo al capturar una cara. Un reflejo especular de luz revienta

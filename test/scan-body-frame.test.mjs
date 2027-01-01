@@ -1,0 +1,94 @@
+// SEGUNDA ZONA de encuadre (cubo terminado, 31-dic-2026): la guía puesta sobre el borde
+// negro grueso del cuerpo impreso en 3D, no solo sobre el marco impreso del sticker.
+// Proporciones medidas en la foto del cubo real: sticker ≈ 0.66 de la cara exterior;
+// puntos tipo dado (1 a 6) en una esquina del cuerpo.
+//
+// Ejecutar: node test/scan-body-frame.test.mjs
+import assert from 'node:assert/strict';
+globalThis.window = globalThis;
+globalThis.document = { createElement(){ return {}; }, head:{ appendChild(){} } };
+const C = await import('../js/crypto.js');
+const Q = await import('../js/cube3d.js');
+const { photo, guide, SAMPLE, makeRng } = await import('./acrylic-sim.mjs');
+
+let passed = 0, failed = 0;
+function test(name, fn){
+  try{ const note = fn(); console.log(`OK   ${name}${note ? ` — ${note}` : ''}`); passed++; }
+  catch(e){ console.error(`FAIL ${name}\n     ${e.message}`); failed++; }
+}
+const BEZEL = 0.17;
+function cube(tier, seed){
+  const grid = C.TIERS[tier].grid, rnd = makeRng(seed), payload = new Uint8Array((({ numBlocks, k }) => numBlocks * k)(C.effectiveCapacityForGrid(grid, C.RS_PARITY)));
+  for (let i = 0; i < payload.length; i++) payload[i] = (rnd() * 256) | 0;
+  const idx = C.payloadToColorIndices(C.rsEncodePayloadToRaw(payload, grid), 6 * grid * grid);
+  return { grid, payload, face: f => Q.faceSliceFromColorIndices(idx, grid, f) };
+}
+/** Pinta `n` puntos blancos en la esquina `corner` del cuerpo, como los del cubo real. */
+function dots(data, n, corner, fill){
+  const gs = (guide[1][0] - guide[0][0]) * fill, o = (SAMPLE - gs) / 2, R = gs * 0.011;
+  for (const [u, v] of [[.87, .905], [.835, .87], [.905, .94], [.905, .87], [.835, .94], [.87, .87]].slice(0, n)){
+    const x = corner & 1 ? 1 - u : u, y = corner & 2 ? 1 - v : v, cx = o + x * gs, cy = o + y * gs;
+    for (let j = Math.floor(cy - R); j <= cy + R; j++) for (let i = Math.floor(cx - R); i <= cx + R; i++)
+      if ((i - cx) ** 2 + (j - cy) ** 2 <= R * R && i >= 0 && j >= 0 && i < SAMPLE && j < SAMPLE) data.fill(235, (j * SAMPLE + i) * 4, (j * SAMPLE + i) * 4 + 3);
+  }
+  return data;
+}
+function scan(data){
+  const det = Q.detectFace(data, SAMPLE, SAMPLE, guide);
+  return det.ok ? Q.straightenTile(data, SAMPLE, SAMPLE, det, guide) : { id: { ok: false } };
+}
+
+for (const tier of Object.keys(C.TIERS)) test(`guía en el borde exterior: las 6 caras reconstruyen el cubo (${tier})`, () => {
+  const c = cube(tier, 41), canons = {};
+  for (let f = 0; f < 6; f++){
+    const r = scan(dots(photo(c.face(f), c.grid, f, { bezel: BEZEL, seed: f + 3 }, C), f + 1, 0, 1));
+    assert.ok(r.id.ok, `cara ${f + 1} no reconocida`);
+    assert.equal(r.id.faceIndex, f, 'identidad equivocada');
+    canons[f] = r.canon;
+  }
+  assert.deepEqual(Buffer.from(Q.decodeCanonicalFaces(canons, C.TIERS).payload).subarray(0, c.payload.length), Buffer.from(c.payload));
+});
+
+test('los puntos 1-6, en cualquier esquina, no cambian la cara leída', () => {
+  const c = cube('mini', 7);
+  for (let n = 1; n <= 6; n++) for (let corner = 0; corner < 4; corner++){
+    const f = (n + corner) % 6, r = scan(dots(photo(c.face(f), c.grid, f, { bezel: BEZEL, seed: n }, C), n, corner, 1));
+    assert.ok(r.id.ok && r.id.faceIndex === f, `${n} puntos, esquina ${corner}`);
+  }
+});
+
+test('pulso, giro, inclinación, acrílico y mesa clara u oscura: lee al menos 9 de cada 10', () => {
+  const c = cube('mini', 19); let ok = 0, n = 0, wrong = 0;
+  for (const fill of [0.9, 1, 1.12]) for (const rot of [-8, 0, 8, 90]) for (const table of [0.02, 0.7]) for (const veil of [0, 0.05]){
+    const f = n % 6, r = scan(photo(c.face(f), c.grid, f, { bezel: BEZEL, fill, rot, table, veil, tilt: 8, dx: 0.03, dy: -0.03, seed: n + 1 }, C));
+    n++; if (r.id.ok){ if (r.id.faceIndex === f && Q.checkCapturedFace([r.canon], f, C.TIERS).ok) ok++; if (r.id.faceIndex !== f) wrong++; }
+  }
+  assert.equal(wrong, 0, `identidades equivocadas: ${wrong}`);
+  assert.ok(ok >= n * 0.9, `${ok}/${n}`);
+  return `${ok}/${n}`;
+});
+
+test('zona original intacta: en papel y sticker el resultado es idéntico al de detectTile', () => {
+  const c = cube('mini', 5); let n = 0;
+  for (const bezel of [0, 0.03]) for (const fill of [0.9, 1, 1.1]) for (const rot of [0, 5]) for (const table of [0.05, 0.9]){
+    const f = n++ % 6, img = photo(c.face(f), c.grid, f, { bezel, fill, rot, table, seed: n }, C);
+    const old = Q.detectTile(img, SAMPLE, SAMPLE, guide);
+    if (!old.ok) continue;
+    const a = Q.straightenTile(img, SAMPLE, SAMPLE, old, guide);
+    if (!a.id.ok) continue; // lo que antes no se leía sí puede mejorar
+    const b = scan(img);
+    assert.deepEqual(b.id, a.id); assert.ok(Buffer.from(a.canon.data.buffer).equals(Buffer.from(b.canon.data.buffer)), `baldosa distinta (caso ${n})`);
+  }
+});
+
+test('sin cubo (ruido y manchas) la segunda zona no inventa caras', () => {
+  const rnd = makeRng(3);
+  for (let t = 0; t < 40; t++){
+    const d = new Uint8ClampedArray(SAMPLE * SAMPLE * 4), q = 8 + t * 3, m = Array.from({ length: 10000 }, () => rnd() * 255);
+    for (let y = 0; y < SAMPLE; y++) for (let x = 0; x < SAMPLE; x++) d.fill(m[(((y / q) | 0) * 97 + ((x / q) | 0)) % 10000], (y * SAMPLE + x) * 4, (y * SAMPLE + x) * 4 + 3);
+    assert.equal(Q.detectTileInBody(d, SAMPLE, SAMPLE, guide).ok, false);
+  }
+});
+
+console.log(`\n${passed} OK, ${failed} fallidas`);
+if (failed) process.exit(1);

@@ -16,7 +16,7 @@
 import {
   FACE_LABELS, FACE_ORDER, TIERS, tryDecryptPayload, parseDecodedPayload, dataUrlForFileEntry,
 } from './crypto.js';
-import { detectTile, straightenTile, faceScanQuality, canonsLookSame, checkCapturedFace, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
+import { detectFace, straightenTile, faceScanQuality, canonsLookSame, checkCapturedFace, decodeCanonicalFaces, diagnoseCanonicalFaces, dataSampleBoxes, FACE_COUNT } from './cube3d.js';
 import { showToast, showError } from './ui.js';
 
 const SAMPLE_SIZE = 720;        // lado del lienzo cuadrado de muestreo (más px/celda en Pro)
@@ -84,7 +84,7 @@ export function createLiveScanner(config){
   let paused = false;
   let lastDetect = 0;
   // Seguimiento de estabilidad para captura de UN solo cuadro (lo fiable). La
-  // detección barata (detectTile) cuenta estabilidad; al alcanzarla se endereza el
+  // detección barata (detectFace) cuenta estabilidad; al alcanzarla se endereza el
   // cuadro y solo se captura si pasa la COMPUERTA de calidad (readCanonicalFaceId
   // sobre la baldosa ya enderezada): así un encuadre torcido o borroso no se
   // captura como basura. Tolera cuadros perdidos para no desesperar con mal pulso.
@@ -276,7 +276,7 @@ export function createLiveScanner(config){
   function tryDetectFrame(){
     const corners = guideCorners();
     const img = cleanCtx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    return detectTile(img.data, SAMPLE_SIZE, SAMPLE_SIZE, corners);
+    return detectFace(img.data, SAMPLE_SIZE, SAMPLE_SIZE, corners);
   }
 
   function loop(ts){
