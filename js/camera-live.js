@@ -36,7 +36,8 @@ const ID_CONFIRM = 2;
 const TRY_GAP_MS = 110;         // entre tomas de una cara que aún no se lee: que el reflejo cambie
 const HELP_AFTER_TRIES = 5;     // a partir de aquí se sugiere inclinar el cubo
 const GIVE_UP_TRIES = 16;       // se acepta tal cual y decide la verificación final (nunca atasca)
-const EXTRA_TAKES = 2;          // tomas de refuerzo mientras el usuario empieza a girar el cubo
+const TAKES_PER_TURN = 2;       // tomas guardadas por cada posición del cubo (misma posición = mismo reflejo)
+const DIAGNOSE_AFTER_MS = 25000; // tiempo pidiendo una cara sin éxito antes de ofrecer el diagnóstico
 const POOL_MAX = 16;            // tomas guardadas como máximo (memoria del teléfono)
 
 function guideCorners(){
@@ -97,6 +98,9 @@ export function createLiveScanner(config){
   let pool = [];          // [{ canon, retired }]
   let nextTryAt = 0;
   let misses = 0, hintUntil = 0;
+  // Con las seis caras guardadas, las que hay que ver otra vez para cerrar la lectura. No
+  // se borra nada: la toma nueva se SUMA a las que ya hay y se vuelve a comprobar.
+  let pending = new Set(), pendingText = '';
   // Caras de la parte recién agregada (resetAfterAction): siguen delante de la cámara
   // y sin esto entraban en la parte SIGUIENTE, mezclando dos partes sin aviso.
   let finished = [];
@@ -105,7 +109,7 @@ export function createLiveScanner(config){
   // saber si el escaneo es bueno. `scanVersion` sube en cada captura/descarte, así
   // que la reconstrucción cacheada solo se reutiliza si las caras no cambiaron.
   let scanVersion = 0;
-  let verifying = false, verifyCycles = 0;
+  let verifying = false, askedSince = 0;
   let lastReconstruction = null, lastVerifiedVersion = -1;
 
   function setStatus(text){ if (els.status) els.status.textContent = text; }
@@ -114,12 +118,13 @@ export function createLiveScanner(config){
     els.progress.innerHTML = '';
     for (let f = 0; f < FACE_COUNT; f++){
       const dot = document.createElement('div');
-      dot.className = 'face-dot' + (captured[f] ? ' done' : '');
-      dot.textContent = captured[f] ? '✓' : (f + 1);
+      const done = captured[f] && !pending.has(f);
+      dot.className = 'face-dot' + (done ? ' done' : '');
+      dot.textContent = done ? '✓' : (f + 1);
       dot.title = FACE_LABELS[FACE_ORDER[f]];
       els.progress.appendChild(dot);
     }
-    const n = Object.keys(captured).length;
+    const n = Object.keys(captured).filter(f => !pending.has(+f)).length;
     els.count.textContent = `${n} / ${FACE_COUNT}`;
     const complete = n === FACE_COUNT;
     els.actionBtn.disabled = !complete;
@@ -222,12 +227,10 @@ export function createLiveScanner(config){
     if (!isNew) showToast('Esa cara ya estaba: se reemplazó con la nueva captura.');
   }
 
-  /** Con 6 caras, reconstruye el cubo SIN frase para verificar el escaneo (punto:
-   * "que al momento avise"). Éxito → cachea la reconstrucción y, si ya hay frase,
-   * descifra solo; si no, pide la frase. Fallo → aísla la cara peor y la re-pide
-   * (bucle) sin que el usuario tenga que pulsar nada. Diferido para no congelar la
-   * UI durante el decode. Solo actúa si el escáner declara `verifyReconstruction`
-   * (el del cubo); el de partes Shamir conserva el flujo simple. */
+  /** Con 6 caras, reconstruye el cubo SIN frase para verificar el escaneo. Éxito →
+   * cachea la reconstrucción y, si ya hay frase, descifra solo. Fallo → pide volver a
+   * ver las caras que faltan por aclarar (askAgain). Diferido para no congelar la UI.
+   * Solo actúa si el escáner declara `verifyReconstruction` (el del cubo). */
   function autoVerifyScan(){
     if (!config.verifyReconstruction){ setStatus('¡Listo! 6 caras capturadas.'); return; }
     if (Object.keys(captured).length < FACE_COUNT || verifying) return;
@@ -237,27 +240,35 @@ export function createLiveScanner(config){
     els.actionBtn.innerHTML = '<span class="spinner"></span> Leyendo el cubo…';
     const version = scanVersion;
     setTimeout(() => {
-      let reconstruction = null;
-      try{ reconstruction = config.verifyReconstruction({ ...captured }, { ...extras }, Object.keys(captured).every(f => verified[f])); } catch(_){ reconstruction = null; }
-      verifying = false;
-      // Si el usuario cambió algo mientras verificábamos, recalcula.
-      if (version !== scanVersion){
-        paused = false; renderProgress();
-        if (Object.keys(captured).length === FACE_COUNT) autoVerifyScan();
-        return;
-      }
-      if (reconstruction){
-        lastReconstruction = reconstruction; lastVerifiedVersion = version; verifyCycles = 0;
-        onScanVerified();
-        return;
-      }
-      // Reconstrucción fallida: culpa a la cara peor y pídela otra vez (bucle acotado).
-      verifyCycles++;
-      if (verifyCycles <= 3 && dropWorstFaceAndGuide()) return; // deja status + reanuda
-      paused = false; renderProgress();
-      setStatus('No se pudo leer el cubo. Reescanea con más luz y sin reflejos (mira el detalle técnico si sigue fallando).');
-      if (config.diagnostic) showDiagnostic();
+      verifying = false; paused = false;
+      if (version !== scanVersion){ renderProgress(); autoVerifyScan(); return; } // cambió algo mientras tanto
+      verifyNow(true);
     }, 30);
+  }
+
+  /** `thorough` = probar además los lectores lentos (solo la primera vez, y solo si
+   * alguna cara no se pudo demostrar: p. ej. un cubo mostrado en una pantalla). */
+  function verifyNow(thorough){
+    const allProven = Object.keys(captured).every(f => verified[f]);
+    try{ lastReconstruction = config.verifyReconstruction({ ...captured }, { ...extras }, thorough && !allProven); }
+    catch(e){ askAgain(e.faces || []); return; }
+    lastVerifiedVersion = scanVersion; askedSince = 0; pending = new Set();
+    onScanVerified();
+  }
+
+  /** Hay seis caras pero un reflejo impide cerrar la lectura: dice cuáles hay que volver a
+   * ver y por qué. Lo ya leído se conserva; girar el cubo lleva el reflejo a otro sitio. */
+  function askAgain(faces){
+    const unproven = Object.keys(captured).map(Number).filter(f => !verified[f]);
+    pending = new Set(unproven.length ? unproven : faces.length ? faces : [0, 1, 2, 3, 4, 5]);
+    renderProgress();
+    const list = [...pending].map(f => f + 1).sort();
+    const names = list.length === 1 ? `la cara ${list[0]}` : `las caras ${list.slice(0, -1).join(', ')} y ${list[list.length - 1]}`;
+    hintUntil = 0; els.rotate.classList.remove('show');
+    pendingText = `Casi listo: un reflejo tapa parte de ${names}. Muéstra${list.length === 1 ? 'la' : 'las'} otra vez con el cubo girado media vuelta; lo demás ya está guardado.`;
+    setStatus(pendingText);
+    if (!askedSince) askedSince = performance.now();
+    else if (config.diagnostic && performance.now() - askedSince > DIAGNOSE_AFTER_MS){ askedSince = performance.now(); showDiagnostic(); }
   }
 
   /** El escaneo verificó: reactiva el botón y, si la frase ya está, descifra solo. */
@@ -286,7 +297,7 @@ export function createLiveScanner(config){
     rafId = requestAnimationFrame(loop);
     if (!video || video.readyState < 2 || paused) return;
     if (performance.now() - lastDetect < ANALYZE_GAP_MS) return;
-    if (Object.keys(captured).length >= FACE_COUNT) return;
+    if (Object.keys(captured).length >= FACE_COUNT && !pending.size) return;
     // Recorte cuadrado centrado del video al lienzo de muestreo (solo si se va a analizar).
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return;
@@ -298,25 +309,25 @@ export function createLiveScanner(config){
 
   /** Mensajes de ayuda: no pisan el aviso de "capturada, gira el cubo". */
   function hint(text){ if (performance.now() >= hintUntil) setStatus(text); }
+  /** Consejos generales: si falta una cara concreta, sigue a la vista cuál es. */
+  function tip(text){ hint(pending.size ? pendingText : text); }
 
   function analyzeFrame(now){
     const { img, det } = readFrame(misses % RESERVE_EVERY === RESERVE_EVERY - 1);
     if (!det.ok){
-      if (++misses > MAX_MISS){ resetStable(); setLock(false, 0); hint(detectHint()); }
+      if (++misses > MAX_MISS){ resetStable(); setLock(false, 0); tip(detectHint()); }
       return;
     }
     misses = 0;
     if (now < nextTryAt) return;
     const { canon, id } = warpCurrentFrame(img, det);
-    if (!id.ok){ hint('Centra la cara en el recuadro…'); return; }
+    if (!id.ok){ tip('Centra la cara en el recuadro…'); return; }
 
     // ¿Ya guardamos ESTA cara física? Se compara el CONTENIDO, no la etiqueta: una
     // etiqueta mal leída apuntando a un hueco ocupado dejaba al usuario atascado.
     for (const k of Object.keys(captured)){
       if (!canonsLookSame(canon, captured[k])) continue;
-      reinforce(k, canon, now);
-      setLock(false, 0);
-      hint('Esa cara ya está capturada ✓ — muestra OTRA cara.');
+      reinforce(+k, canon, now);
       return;
     }
     if (finished.some(c => canonsLookSame(canon, c))){
@@ -325,6 +336,7 @@ export function createLiveScanner(config){
       return;
     }
     if (!config.proven && !isSteady(canon, det, id)) return;
+    if (Object.keys(captured).length >= FACE_COUNT){ replaceUnproven(canon, id.faceIndex); return; }
 
     let slot = id.faceIndex, more = [], ok = false;
     if (config.checkFace){
@@ -342,14 +354,30 @@ export function createLiveScanner(config){
     finalizeCapture(canon, slot, more, ok);
   }
 
-  /** La cara ya capturada sigue delante: sus primeras tomas de más se guardan de refuerzo.
-   * Salen gratis (mientras se gira el cubo) y son las que salvan los bloques repartidos
-   * entre dos caras, que ninguna cara puede comprobar por sí sola. */
+  /** Otra toma de una cara ya guardada. Se suma a las que hay (en especial si el cubo está
+   * girado: el reflejo cae en otro sitio) y, si era lo que faltaba, cierra la lectura. */
   function reinforce(k, canon, now){
-    if (!config.proven || (extras[k] || []).length >= EXTRA_TAKES + (verified[k] ? 0 : 3)) return;
-    extras[k] = [...(extras[k] || []), canon];
+    setLock(false, 0);
+    if (!config.proven){ hint('Esa cara ya está capturada ✓ — muestra OTRA cara.'); return; }
+    const takes = [captured[k], ...(extras[k] || [])], same = takes.filter(c => c.turn === canon.turn);
+    const wanted = [...pending].some(f => Math.abs(f - k) <= 1); // los bloques se comparten con la vecina
+    if (same.length < TAKES_PER_TURN) extras[k] = [...(extras[k] || []), canon];
+    else if (wanted || !verified[k]){ // posición ya vista: releva a la última de ellas (la principal nunca se toca)
+      const old = same[same.length - 1]; extras[k] = extras[k].map(c => c === old ? canon : c);
+    } else { hint(pending.size ? `Esa cara ya está bien ✓ — falta ${[...pending].map(f => f + 1).sort().join(' y ')}.` : 'Esa cara ya está capturada ✓ — muestra OTRA cara.'); return; }
     nextTryAt = now + TRY_GAP_MS;
-    if (!verified[k] && config.checkFace) verified[k] = config.checkFace([captured[k], ...extras[k]], +k).ok;
+    if (!verified[k] && config.checkFace) verified[k] = config.checkFace([captured[k], ...(extras[k] || [])], k).ok;
+    if (wanted){ scanVersion++; verifyNow(false); }
+    else hint(pending.size ? `Esa cara ya está bien ✓ — falta ${[...pending].map(f => f + 1).sort().join(' y ')}.` : 'Esa cara ya está capturada ✓ — muestra OTRA cara.');
+  }
+
+  /** Seis huecos llenos y aparece una cara que no coincide con ninguna: si se demuestra,
+   * ocupa el hueco de una que nunca se pudo leer. Jamás pisa una ya demostrada. */
+  function replaceUnproven(canon, slotHint){
+    const check = config.checkFace ? config.checkFace([canon], slotHint) : null;
+    if (!check || !check.ok || verified[check.slot]) return;
+    captured[check.slot] = canon; extras[check.slot] = []; verified[check.slot] = true;
+    scanVersion++; verifyNow(false);
   }
 
   /** Sin Reed-Solomon: la misma cara en varios cuadros y sin reflejo fuerte. */
@@ -382,7 +410,7 @@ export function createLiveScanner(config){
     if (pool.length > POOL_MAX) pool.shift();
     nextTryAt = now + TRY_GAP_MS;
     setLock(true, Math.max(check.total ? check.okBlocks / check.total : 0, 0.15));
-    if (tries >= HELP_AFTER_TRIES) setStatus('Hay un reflejo sobre la cara — inclina un poco el cubo…');
+    if (tries >= HELP_AFTER_TRIES) setStatus('Un reflejo tapa parte de la cara — gira el cubo un cuarto de vuelta o inclínalo un poco.');
     else hint('Leyendo la cara…');
     return null;
   }
@@ -440,9 +468,9 @@ export function createLiveScanner(config){
   }
 
   function resetScan(){
-    captured = {}; extras = {}; verified = {}; pool = []; nextTryAt = 0; finished = []; misses = 0; hintUntil = 0;
+    captured = {}; extras = {}; verified = {}; pool = []; nextTryAt = 0; finished = []; misses = 0; hintUntil = 0; pending = new Set();
     resetStable(); paused = false;
-    verifying = false; verifyCycles = 0;
+    verifying = false; askedSince = 0;
     scanVersion++; lastReconstruction = null; lastVerifiedVersion = -1;
     setLock(false, 0);
     if (els.viewfinder) els.viewfinder.classList.remove('scan-verified');
@@ -522,36 +550,6 @@ export function createLiveScanner(config){
     renderProgress();
   }
 
-  /** Tras un fallo de RECONSTRUCCIÓN, encuentra la cara con más bloques dañados
-   * (un reflejo localizado suele dañar una sola), la QUITA y pide re-mostrarla.
-   * Como la captura en vivo es instantánea, el usuario solo vuelve a enseñar esa
-   * cara (inclinada para evitar el brillo) y el escáner la recaptura solo → 6/6 →
-   * Descifrar otra vez. Es el arreglo fiable: el daño por reflejo no se recupera a
-   * nivel Reed-Solomon, pero re-capturar la cara sin luz sí. */
-  function dropWorstFaceAndGuide(){
-    let rep = null;
-    try{ rep = diagnoseCanonicalFaces({ ...captured }, TIERS, extras); } catch(_){ return false; }
-    if (!rep) return false;
-    let worst = -1, worstN = 0;
-    for (let f = 0; f < FACE_COUNT; f++){ if (rep.perFaceFailed[f] > worstN){ worstN = rep.perFaceFailed[f]; worst = f; } }
-    if (worst < 0 || worstN === 0) return false;
-    // Si el diagnóstico señala pocas caras, se piden todas de una vez (con acrílico es
-    // normal que fallen dos); si las culpa a casi todas no es fiable: solo la peor.
-    // Una cara que ya validó por sí sola no se vuelve a pedir mientras haya otra
-    // sospechosa: el bloque que comparte con su vecina es el que falla.
-    const flagged = rep.perFaceFailed.map((n, f) => n > 0 ? f : -1).filter(f => f >= 0);
-    const unproven = flagged.filter(f => !verified[f]);
-    const bad = unproven.length ? unproven : flagged;
-    const drop = bad.length <= 3 ? bad : [worst];
-    dropFaces(drop);
-    // Ojo: `worst` es el HUECO, no necesariamente el número físico de la cara (las
-    // etiquetas pueden venir revueltas). El usuario no sabe cuál es: que muestre las
-    // caras una por una — las ya capturadas se reconocen por CONTENIDO y se rechazan,
-    // así que solo la que falta se recaptura.
-    setStatus(`${drop.length === 1 ? 'Una cara salió' : drop.length + ' caras salieron'} con reflejo o sombra. Muestra las caras una por una, inclinándolas para que no les dé la luz: solo ${drop.length === 1 ? 'la dañada se recaptura' : 'las dañadas se recapturan'}, y se descifra solo.`);
-    return true;
-  }
-
   function showDiagnostic(){
     if (!els.diag) return;
     let url; try{ url = buildDiagnosticDataURL(); } catch(_){ return; }
@@ -567,7 +565,7 @@ export function createLiveScanner(config){
   }
 
   async function runAction(){
-    if (Object.keys(captured).length < FACE_COUNT){ showError('Faltan caras por capturar.'); return; }
+    if (Object.keys(captured).length < FACE_COUNT || pending.size){ showError('Faltan caras por capturar.'); return; }
     const pass = els.pass ? els.pass.value : null;
     if (requiresPass && !pass){ showError('Escribe tu frase.'); return; }
     const btn = els.actionBtn;
@@ -583,7 +581,7 @@ export function createLiveScanner(config){
       showError(e.message);
       // Solo si falló la RECONSTRUCCIÓN del cubo (no por frase incorrecta): muestra
       // el diagnóstico visual y deja lista la re-captura de la cara más dañada.
-      if (config.diagnostic && e.scanFailed){ showDiagnostic(); dropWorstFaceAndGuide(); }
+      if (config.diagnostic && e.scanFailed){ showDiagnostic(); askAgain(e.faces || []); }
       if (e.badFaces) dropFaces(e.badFaces); // el lector señaló exactamente cuáles repetir
     } finally {
       btn.disabled = false;
@@ -631,12 +629,19 @@ export function createLiveScanner(config){
       if (!running){ showError('La cámara no está activa.'); return; }
       const { img, det } = readFrame(true);
       if (!det.ok){ showToast('No veo una cara válida; acércala y céntrala.'); return; }
-      // Captura forzada del cuadro actual (escape para impacientes), sin compuertas:
-      // guarda en la etiqueta leída (sobrescribiendo si hace falta).
+      // Captura forzada del cuadro actual (escape para impacientes), sin compuertas.
+      if (verifying) return;
       paused = false;
       const { canon, id: idInfo } = warpCurrentFrame(img, det);
       const face = idInfo.ok ? idInfo.faceIndex : det.faceIndex;
-      finalizeCapture(canon, face);
+      if (!config.proven){ finalizeCapture(canon, face); return; }
+      // Nunca pisa otra cara: si ya estaba se suma como toma; si es nueva va a su hueco,
+      // al que demuestre Reed-Solomon o a uno libre.
+      const k = Object.keys(captured).find(q => canonsLookSame(canon, captured[q]));
+      if (k !== undefined){ reinforce(+k, canon, performance.now()); return; }
+      if (Object.keys(captured).length >= FACE_COUNT){ replaceUnproven(canon, face); return; }
+      const check = config.checkFace([canon], face), slot = check.ok ? check.slot : face;
+      finalizeCapture(canon, captured[slot] ? Array.from({ length: FACE_COUNT }, (_, q) => q).find(q => !captured[q]) : slot, [], check.ok);
     });
     els.resetBtn.addEventListener('click', resetScan);
     els.actionBtn.addEventListener('click', runAction);
@@ -693,16 +698,16 @@ const cubeScanner = createLiveScanner({
   diagnostic: true,
   checkFace: (canons, slotHint) => checkCapturedFace(canons, slotHint, TIERS),
   proven: true,
-  // Verificación del escaneo SIN frase (se corre solo al completar las 6 caras). Dos
-  // etapas: primero la rápida 'identity' (la identidad de cara se lee fiable → un cubo
-  // bien capturado verifica casi al instante); si esa falla, el decode COMPLETO con
-  // fallback por permutación, para NO culpar a una cara sana solo por una etiqueta de
-  // cara mal leída. Solo si ambas fallan hay daño real y se re-pide una cara.
-  // Si las seis caras ya se demostraron por separado, solo falta unirlas.
-  verifyReconstruction: (canonByFace, extras, allProven) => {
-    if (allProven) return joinProvenFaces(canonByFace, TIERS, extras);
-    try{ return decodeCanonicalFaces(canonByFace, TIERS, { phases: ['identity'], extras }); }
-    catch(_){ return decodeCanonicalFaces(canonByFace, TIERS, { phases: ['permute'], field: false }); }
+  // Verificación del escaneo SIN frase (se corre sola al completar las 6 caras): cada
+  // cara ya se demostró por separado, así que solo falta unirlas. `thorough` añade los
+  // lectores lentos de siempre para lo que la lectura por zonas no cubre (pantallas con
+  // moiré, etiquetas revueltas). El error lleva en `faces` qué huecos conviene volver a ver.
+  verifyReconstruction: (canonByFace, extras, thorough) => {
+    try{ return joinProvenFaces(canonByFace, TIERS, extras); }
+    catch(e){
+      if (!thorough) throw e;
+      try{ return decodeCanonicalFaces(canonByFace, TIERS, { extras, field: false }); } catch(_){ throw e; }
+    }
   },
   onAction: async (canonByFace, { pass, reconstruction, extras }) => {
     let payload = reconstruction && reconstruction.payload;

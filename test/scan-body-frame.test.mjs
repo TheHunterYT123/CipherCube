@@ -112,10 +112,9 @@ test('la sombra del canto del acrílico dentro de la banda blanca no se toma por
 // Diagnóstico REAL del cubo terminado (31-dic-2026). No se sube al repositorio.
 const real = new URL('./fixtures/cubo-final-v34.png', import.meta.url);
 if (!existsSync(real)) console.log('SKIP REAL: cubo terminado (falta el fixture real)');
-else test('REAL: cubo terminado: 5 de 6 caras se demuestran con una sola toma y se señala la que falta', () => {
+else test('REAL: cubo terminado: las 6 caras se demuestran con una sola toma (v35: 5 de 6)', () => {
   const d = diagnosticFaces(decodePng(readFileSync(real)));
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map(f => Q.checkCapturedFace([d[f]], f, C.TIERS).ok), [true, true, true, true, false, true]);
-  assert.deepEqual(Q.diagnoseCanonicalFaces(d, C.TIERS).perFaceFailed, [0, 0, 0, 0, 1, 0]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(f => Q.checkCapturedFace([d[f]], f, C.TIERS).ok), [true, true, true, true, true, true]);
 });
 
 test('sin cubo (ruido y manchas) la búsqueda no inventa caras', () => {

@@ -39,11 +39,13 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const TRUTH = '7160854009edc52af6a280dfb9383ec0d55b34bbfc30fe66ee6b8a4ac688e362';
 const acr = fixtureOk ? load('acrilico-v30.png') : null, jul = fixtureOk ? load('cubo-fisico-v30.png') : null;
 
-test('REAL: el diagnóstico con acrílico pasa de 32/32 malos a ≤4 y señala solo las caras 2 y 4', () => {
+test('REAL: el diagnóstico con acrílico pasa de 32/32 malos a ≤4 y señala solo las caras 2 y 3', () => {
   const r = Q.diagnoseCanonicalFaces(acr, C.TIERS);
   assert.equal(r.tier, 'mini');
   assert.ok(r.failedBlocks <= 4, `bloques malos: ${r.failedBlocks}`);
-  assert.deepEqual(r.perFaceFailed.map(n => n > 0), [false, true, false, true, false, false]);
+  // Contra la verdad: bloque 9 y 10, cara 2 (26 errores en 86 celdas); bloque 16, repartido
+  // entre la 3 (3 errores en 22 celdas) y la 4 (3 en 86): la sucia es la franja de la 3.
+  assert.deepEqual(r.perFaceFailed.map(n => n > 0), [false, true, true, false, false, false]);
 });
 test('REAL: sumando otra toma de esas dos caras, el cubo RECONSTRUYE idéntico a la verdad', () => {
   const r = Q.decodeCanonicalFaces(acr, C.TIERS, { phases: ['identity'], extras: { 1: [jul[1]], 3: [jul[3]] } });

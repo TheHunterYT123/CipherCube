@@ -20,7 +20,7 @@ import {
   rsDecodeBlock, effectiveCapacityForGrid, RS_N, RS_K, RS_PARITY, RS_PARITY_HIGH,
 } from './crypto.js';
 import { classifyCellsAdaptive, fitAdaptiveModel, classifyWithModel } from './colorcluster.js';
-import { readCubeByField, readFacesUnchecked, checkFace, rankTiers } from './fieldcolor.js';
+import { readCubeByField, readFacesUnchecked, checkFace, proveReading, rankTiers } from './fieldcolor.js';
 
 const PAL_RGB = PALETTE.map(hexToRgb);
 /** Clasifica cada celda (RGB calibrado) a su índice de paleta y devuelve TAMBIÉN
@@ -921,9 +921,14 @@ function uprightTile(canon){
  * Si las marcas no quedan en su sitio (inclinación fuerte, cuadro inicial lejos del
  * real), afina OTRA vez partiendo de las esquinas ya mejoradas. */
 export function straightenTile(data, w, h, det, guide){
-  if (det.exact){ // ya trae las esquinas reales: afinar desde fuera las estropearía
+  if (det.exact){
+    // Ya trae las esquinas reales (afinar desde fuera las estropearía) y las marcas
+    // comprobadas una a una. NO se releen con readCanonicalFaceId: su negro de referencia
+    // sale de los lados superior, izquierdo y derecho, así que con un reflejo fijo su
+    // resultado dependía de cómo estuviera girado el cubo (rechazaba o confundía caras).
     const canon = warpToCanonical(data, w, h, det.corners, det.rotation);
-    return { canon, id: readCanonicalFaceId(canon) };
+    canon.turn = Math.round(Math.atan2(det.corners[1][1] - det.corners[0][1], det.corners[1][0] - det.corners[0][0]) * 2 / Math.PI + det.rotation + 4) % 4;
+    return { canon, id: { ok: true, faceIndex: det.faceIndex } };
   }
   const trust = { trustCorners: !!det.corners };
   let corners = refineTileCorners(data, w, h, det.corners || guide, det.rotation, trust);
@@ -992,7 +997,16 @@ function scanBandEnds(data, w, h, x0, y0, dx, dy, white, minEnd){
 /** Mismo formato que detectTile, con `exact: true` (las esquinas ya son las reales).
  * Exige TODAS las marcas en su sitio, así que no inventa caras. */
 export function detectFromCenter(data, w, h, guide){
-  const none = { ok: false };
+  // Recta primero; si no, girada. Cada intento cubre ±12°, así que estos cubren todo.
+  for (const deg of [0, 22.5, -22.5, 45]){
+    const det = detectAtAngle(data, w, h, guide, deg * Math.PI / 180);
+    if (det.ok) return det;
+  }
+  return { ok: false };
+}
+
+function detectAtAngle(data, w, h, guide, angle){
+  const none = { ok: false }, co = Math.cos(angle), si = Math.sin(angle);
   const gs = guide[1][0] - guide[0][0], cx = (guide[0][0] + guide[2][0]) / 2, cy = (guide[0][1] + guide[2][1]) / 2;
   const lum = [];
   for (let y = -14; y <= 14; y++) for (let x = -14; x <= 14; x++) lum.push(lumaAt(data, w, cx + x * gs / 42, cy + y * gs / 42));
@@ -1004,17 +1018,19 @@ export function detectFromCenter(data, w, h, guide){
   const points = [0, 1, 2, 3].map(() => BAND_DROPS.map(() => []));
   for (let k = -7; k <= 7; k++){
     const o = k * gs * 0.03;
-    [[cx, cy + o, -1, 0], [cx, cy + o, 1, 0], [cx + o, cy, 0, -1], [cx + o, cy, 0, 1]].forEach((ray, i) => {
-      scanBandEnds(data, w, h, ...ray, white, gs * 0.12).forEach((p, level) => { if (p) points[i][level].push(p); });
+    // (px,py) y (dx,dy) en los ejes de la cara; se recorren girados en la imagen.
+    [[0, o, -1, 0], [0, o, 1, 0], [o, 0, 0, -1], [o, 0, 0, 1]].forEach(([px, py, dx, dy], i) => {
+      scanBandEnds(data, w, h, cx + px * co - py * si, cy + px * si + py * co, dx * co - dy * si, dx * si + dy * co, white, gs * 0.12)
+        .forEach((p, level) => { if (p){ const X = p[0] - cx, Y = p[1] - cy; points[i][level].push([X * co + Y * si, Y * co - X * si]); } });
     });
   }
   const tol = Math.max(2, gs * 0.006);
   const lines = points.map((levels, i) => {
-    const list = [], mid = i < 2 ? cy : cx;
+    const list = [];
     for (const pts of levels){
       if (pts.length < 5) continue;
       const line = fitLineRobust(pts, i < 2 ? 'xy' : 'yx', tol); if (!line) continue;
-      if (!list.some(q => Math.abs((q[0] - line[0]) * mid + q[1] - line[1]) < gs * 0.008)) list.push(line);
+      if (!list.some(q => Math.abs(q[1] - line[1]) < gs * 0.008)) list.push(line);
     }
     return list;
   });
@@ -1023,6 +1039,7 @@ export function detectFromCenter(data, w, h, guide){
   for (const left of lines[0]) for (const right of lines[1]) for (const top of lines[2]) for (const bot of lines[3]){
     const inner = [intersect(left, top), intersect(right, top), intersect(right, bot), intersect(left, bot)];
     if (inner.some(c => !c)) continue;
+    inner.forEach((c, i) => { inner[i] = [cx + c[0] * co - c[1] * si, cy + c[0] * si + c[1] * co]; });
     const len = inner.map((c, i) => Math.hypot(c[0] - inner[(i + 1) % 4][0], c[1] - inner[(i + 1) % 4][1]));
     if (Math.min(...len) < gs * 0.38 || Math.max(...len) > Math.min(...len) * 1.25) continue;
     const Hci = computeHomography([[F, F], [1 - F, F], [1 - F, 1 - F], [F, 1 - F]], inner);
@@ -1383,11 +1400,15 @@ export function decodeCanonicalFaces(canonByFace, tiers, opts = {}){
  * lectura por zonas, sin los modos ni permutaciones de decodeCanonicalFaces. */
 export function joinProvenFaces(canonByFace, tiers, extras = {}){
   const captures = Array.from({ length: FACE_COUNT }, (_, f) => [canonByFace[f], ...(extras[f] || [])]);
+  let best = null;
   for (const { key, grid } of rankTiers(captures.map(c => c[0]), tiers)){
     const r = readCubeByField(captures, grid, parityCandidatesForGrid(grid));
     if (r && r.payload) return { payload: r.payload, totalCorrected: r.totalCorrected, grid, tier: key, parity: r.parity };
+    if (r && (!best || r.failed.length / r.numBlocks < best.failed.length / best.numBlocks)) best = r;
   }
-  throw new Error('Falta un bloque compartido entre dos caras.');
+  const err = new Error('Falta un bloque compartido entre dos caras.');
+  err.faces = best ? best.perFaceFailed.map((n, f) => n ? f : -1).filter(f => f >= 0) : []; // huecos que conviene volver a ver
+  throw err;
 }
 
 /** A qué cara pertenece (mayormente) un bloque Reed-Solomon. Cada bloque son
@@ -1464,16 +1485,10 @@ export function checkCapturedFace(canons, slotHint, tiers){
   // Vía rápida: una cara limpia (papel, pantalla) valida con el lector de siempre en
   // un par de milisegundos y no paga nada más.
   for (const { key, grid } of rankTiers(canons.slice(0, 1), tiers)){
-    const bytesPerFace = (grid * grid * 3) / 8;
-    const bytes = colorIndicesToPayload(sampleFaceCells(canons[0], grid), bytesPerFace);
+    const cells = sampleFaceCells(canons[0], grid);
     for (const parity of parityCandidatesForGrid(grid)){
-      const { numBlocks, k } = effectiveCapacityForGrid(grid, parity);
-      let total = 0, okBlocks = 0;
-      for (let i = Math.ceil((slotHint * bytesPerFace) / RS_N); (i + 1) * RS_N <= (slotHint + 1) * bytesPerFace && i < numBlocks; i++){
-        const off = i * RS_N - slotHint * bytesPerFace; total++;
-        if (rsDecodeBlock(bytes.slice(off, off + RS_N), k, parity).success) okBlocks++; else break;
-      }
-      if (total && okBlocks === total) return { ok: true, okBlocks, total, slot: slotHint, grid, tier: key, parity };
+      const { ok, total } = proveReading(canons[0], grid, cells, slotHint, parity);
+      if (total && ok === total) return { ok: true, okBlocks: ok, total, slot: slotHint, grid, tier: key, parity };
     }
   }
   return checkFace(canons, slotHint, tiers, parityCandidatesForGrid);

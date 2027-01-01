@@ -280,14 +280,146 @@ function cellCosts(ring, labels, known, grid){
   return cost;
 }
 
-/** Suma la evidencia de las capturas de una cara → etiqueta y margen por celda. */
-function fuse(costs, cells){
+/* ---- Refinado con la FÍSICA del reflejo ----
+   En luz lineal, lo que llega de una celda es  luz·tinta + reflejo : dos números por
+   zona (cuánta luz da y cuánto reflejo se suma), los MISMOS para los tres canales. El
+   refinado de arriba ajusta cada canal por separado y con vecinas de ambos lados; en la
+   franja donde un reflejo fuerte corta la cara (medido: la primera fila y las últimas
+   columnas del cubo real, diagnóstico del 31-dic-2026) leía negro como verde y azul
+   como celeste. Aquí cada celda prueba varias ventanas —su fila, su columna, su
+   entorno— y se queda con la que mejor la explica: la que no cruza el borde del reflejo.
+   Errores por diagnóstico real: 106 → ~40; con la cara girada, 442 → ~120. */
+const GAMMA_LUT = Float64Array.from({ length: 2041 }, (_, i) => (i / 2040) ** 2);
+// Tintas típicas vistas por un teléfono (blanco = 1): solo sostienen un color que casi no aparece.
+const INK_TYPICAL = [0.91, 0.53, 0.11, 0.31, 0.59, 0.86, 0.07, 0.37, 0.26, 0.94, 0.83, 0.11, 0.04, 0.23, 0.51, 0.80, 0.16, 0.09, 0.75, 0.33, 0.50, 0.02, 0.02, 0.02];
+const INK_SIGMA = 3.2, INK_PRIOR = 0.3, VEIL_SOFT = 0.2; // tintas locales: alcance, peso de la global, descuento por reflejo
+const LIGHT_PRIOR = 0.002;                               // hacia "luz normal" al ajustar una ventana
+const FIT_ABS = 0.011, FIT_REL = 0.10, FIT_ROBUST = 0.3;
+const VEIL_ABS = 0.02, VEIL_REL = 0.1, VEIL_SPREAD = 1.5, LIGHT_VAR = 0.14;
+const WINDOWS = [[-3, 3, 0, 0], [0, 0, -3, 3], [-1, 1, -1, 1], [-3, 3, -1, 0], [-3, 3, 0, 1], [-1, 0, -3, 3], [0, 1, -3, 3]]; // [x0,x1,y0,y1]
+
+/** Celdas en luz ~lineal con el papel = 1 (así el reflejo suma lo mismo a cada canal). */
+function linearCells(ring, grid){
+  const G = grid + 2 * RING, Y = new Float64Array(grid * grid * 3), paper = [[], [], []];
+  for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) for (let h = 0; h < 3; h++){
+    const v = GAMMA_LUT[Math.max(0, Math.min(2040, Math.round(ring[(y * G + x) * 3 + h] * 8)))];
+    if (x >= RING && y >= RING && x < G - RING && y < G - RING) Y[((y - RING) * grid + x - RING) * 3 + h] = v; else paper[h].push(v);
+  }
+  const white = paper.map(a => { a.sort((p, q) => p - q); return Math.max(1e-3, a[a.length >> 1]); });
+  for (let i = 0; i < Y.length; i++) Y[i] /= white[i % 3];
+  return Y;
+}
+
+const INK_R = Math.ceil(INK_SIGMA * 2.2);
+const INK_KERNEL = Float64Array.from({ length: 2 * INK_R + 1 }, (_, i) => Math.exp(-((i - INK_R) ** 2) / (2 * INK_SIGMA * INK_SIGMA)));
+
+/** Cómo se ve cada tinta SIN reflejo cerca de cada celda: [celda*24 + color*3 + canal]. */
+function localInks(Y, labels, veil, grid){
+  const n = grid * grid, ink = new Float64Array(24), loc = new Float64Array(n * 24);
+  const byColor = Array.from({ length: 8 }, () => []);
+  for (let i = 0; i < n; i++) byColor[labels[i]].push(i);
+  byColor.forEach((list, k) => {
+    list.sort((a, b) => veil[a] - veil[b]);
+    const m = Math.ceil(list.length * 0.6);
+    for (let h = 0; h < 3; h++){
+      const q = Float64Array.from({ length: m }, (_, j) => Math.max(0, Y[list[j] * 3 + h] - veil[list[j]])).sort();
+      ink[k * 3 + h] = ((m ? q[m >> 1] : 0) * m + INK_TYPICAL[k * 3 + h] * 4) / (m + 4);
+    }
+  });
+  // Media gaussiana separable por color; pesan menos las celdas con mucho reflejo.
+  const own = new Float64Array(n * 4), rows = new Float64Array(n * 32), D = new Float64Array(32);
+  for (let i = 0; i < n; i++){
+    const w = 1 / (1 + (veil[i] / VEIL_SOFT) ** 2); own[i * 4] = w;
+    for (let h = 0; h < 3; h++) own[i * 4 + 1 + h] = w * Math.max(0, Y[i * 3 + h] - veil[i]);
+  }
+  for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
+    const b = (r * grid + c) * 32;
+    for (let x = Math.max(0, c - INK_R); x <= Math.min(grid - 1, c + INK_R); x++){
+      const w = INK_KERNEL[x - c + INK_R], j = r * grid + x, k = b + labels[j] * 4;
+      rows[k] += w * own[j * 4]; rows[k + 1] += w * own[j * 4 + 1]; rows[k + 2] += w * own[j * 4 + 2]; rows[k + 3] += w * own[j * 4 + 3];
+    }
+  }
+  for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
+    D.fill(0);
+    for (let y = Math.max(0, r - INK_R); y <= Math.min(grid - 1, r + INK_R); y++){
+      const w = INK_KERNEL[y - r + INK_R], b = (y * grid + c) * 32;
+      for (let u = 0; u < 32; u++) D[u] += w * rows[b + u];
+    }
+    const i = r * grid + c, mine = labels[i] * 4;
+    for (let u = 0; u < 4; u++) D[mine + u] -= own[i * 4 + u]; // una celda no es testigo de sí misma
+    for (let k = 0; k < 8; k++) for (let h = 0; h < 3; h++) loc[i * 24 + k * 3 + h] = (D[k * 4 + 1 + h] + INK_PRIOR * ink[k * 3 + h]) / (D[k * 4] + INK_PRIOR);
+  }
+  return loc;
+}
+
+/** Una vuelta: con las etiquetas y el reflejo actuales, costo de cada color en cada celda
+ * y reflejo que le correspondería. `veil` = null en la primera: el canal más oscuro de
+ * una celda ya es casi todo reflejo (casi todas las tintas tienen un canal cerca de 0). */
+function veilStep(Y, labels, veil, grid){
+  const n = grid * grid;
+  if (!veil){
+    veil = new Float64Array(n);
+    for (let i = 0; i < n; i++){ const k = labels[i] * 3; veil[i] = Math.max(0, Math.min(Y[i * 3], Y[i * 3 + 1], Y[i * 3 + 2]) - Math.min(INK_TYPICAL[k], INK_TYPICAL[k + 1], INK_TYPICAL[k + 2])); }
+  }
+  const loc = localInks(Y, labels, veil, grid);
+  const weight = new Float64Array(n * 3); for (let i = 0; i < weight.length; i++) weight[i] = 1 / ((FIT_ABS + FIT_REL * Y[i]) ** 2 + 1e-4);
+  const cost = new Float32Array(n * 8), nextVeil = new Float64Array(n);
+  const cell = new Float64Array(8), cellVeil = new Float64Array(8), near = new Int32Array(24);
+  for (let r = 0; r < grid; r++) for (let c = 0; c < grid; c++){
+    const i = r * grid + c, L = i * 24; cell.fill(Infinity);
+    for (const [wx0, wx1, wy0, wy1] of WINDOWS){
+      let m = 0;
+      for (let y = Math.max(0, r + wy0); y <= Math.min(grid - 1, r + wy1); y++) for (let x = Math.max(0, c + wx0); x <= Math.min(grid - 1, c + wx1); x++) if (x !== c || y !== r) near[m++] = y * grid + x;
+      // Luz g y reflejo v de la ventana: observado = g·tinta + v (segunda pasada, robusta).
+      let g = 1, v = 0;
+      for (let pass = 0; pass < 2; pass++){
+        let sw = 0, sx = 0, sy = 0, xx = 0, xy = 0;
+        for (let q = 0; q < m; q++){
+          const j = near[q] * 3, k = L + labels[near[q]] * 3;
+          for (let h = 0; h < 3; h++){
+            const X = loc[k + h], y = Y[j + h]; let w = weight[j + h];
+            if (pass){ const e = (y - g * X - v) / (FIT_ROBUST * (0.2 + y)); w /= 1 + e * e; }
+            sw += w; sx += w * X; sy += w * y; xx += w * X * X; xy += w * X * y;
+          }
+        }
+        const mx = sx / sw, my = sy / sw;
+        g = Math.max(0.15, Math.min(1.6, (xy / sw - mx * my + LIGHT_PRIOR) / (xx / sw - mx * mx + LIGHT_PRIOR))); v = Math.max(0, my - g * mx);
+      }
+      let miss = 0;
+      for (let q = 0; q < m; q++){
+        const j = near[q] * 3, k = L + labels[near[q]] * 3;
+        miss += Math.min(Math.abs(Y[j] - g * loc[k] - v), Math.abs(Y[j + 1] - g * loc[k + 1] - v), Math.abs(Y[j + 2] - g * loc[k + 2] - v));
+      }
+      // Error de cada color, perdonando lo que expliquen algo más de reflejo o de luz.
+      const sv = VEIL_ABS + VEIL_REL * v + VEIL_SPREAD * miss / m;
+      for (let k = 0; k < 8; k++){
+        let ee = 0, a = 0, b = 0, va = 0, vb = 0, ab = 0, noise = 1;
+        for (let h = 0; h < 3; h++){
+          const I = g * loc[L + k * 3 + h], sd = FIT_ABS + FIT_REL * (I + v), e = (Y[i * 3 + h] - I - v) / sd, p = sv / sd, q = LIGHT_VAR * I / sd;
+          ee += e * e; a += e * p; b += e * q; va += p * p; vb += q * q; ab += p * q; noise *= sd;
+        }
+        const A = 1 + va, D = 1 + vb, det = A * D - ab * ab;
+        const total = ee - (D * a * a - 2 * ab * a * b + A * b * b) / det + Math.log(det * noise * noise);
+        if (total < cell[k]){ cell[k] = total; cellVeil[k] = v + sv * (D * a - ab * b) / det; }
+      }
+    }
+    let best = 0;
+    for (let k = 0; k < 8; k++){ cost[i * 8 + k] = cell[k]; if (cell[k] < cell[best]) best = k; }
+    nextVeil[i] = Math.max(0, cellVeil[best]);
+  }
+  return { cost, veil: nextVeil };
+}
+
+/** Suma la evidencia de las capturas de una cara (cada una con su peso) → etiqueta y
+ * margen por celda. */
+function fuse(costs, cells, weights = [1]){
   const labels = new Uint8Array(cells), margin = new Float32Array(cells), sum = new Float64Array(8);
   for (let i = 0; i < cells; i++){
     const o = i * 8; sum.fill(0);
-    for (const c of costs){
+    for (let j = 0; j < costs.length; j++){
+      const c = costs[j], w = costs.length > 1 ? weights[j] : 1;
       let m = Infinity; for (let k = 0; k < 8; k++) if (c[o + k] < m) m = c[o + k];
-      for (let k = 0; k < 8; k++) sum[k] += Math.min(COST_CAP, c[o + k] - m);
+      for (let k = 0; k < 8; k++) sum[k] += w * Math.min(COST_CAP, c[o + k] - m);
     }
     let b = 0, bd = Infinity, b2 = Infinity;
     for (let k = 0; k < 8; k++){ const d = sum[k]; if (d < bd){ b2 = bd; bd = d; b = k; } else if (d < b2) b2 = d; }
@@ -313,14 +445,17 @@ function settleCapture(ring, grid, radii = START_RADII){
   return best;
 }
 
-/** Alineación, muestras y arranque de una captura, recordados mientras la captura exista: al sumar
+/** `sure` guarda los colores ya DEMOSTRADOS por Reed-Solomon en esa cara: valen igual al
+ * capturar y al validar el cubo, así que una cara aceptada no puede rechazarse luego.
+ * Alineación, muestras y arranque de una captura, recordados mientras la captura exista: al sumar
  * tomas de una cara (o juntar las seis) solo se trabaja sobre lo nuevo. */
 const prepared = new WeakMap();
 function prepare(canon, grid){
   let byGrid = prepared.get(canon); if (!byGrid) prepared.set(canon, byGrid = new Map());
   let p = byGrid.get(grid);
   if (!p){
-    p = { ring: sampleRing(canon, grid, alignDataQuad(canon, grid).quad), start: null }; byGrid.set(grid, p);
+    const ring = sampleRing(canon, grid, alignDataQuad(canon, grid).quad);
+    p = { ring, light: linearCells(ring, grid), start: null, sure: null }; byGrid.set(grid, p);
   }
   return p;
 }
@@ -329,32 +464,58 @@ function prepare(canon, grid){
  * Prepara un lector sobre las capturas de una o más caras.
  * @param facesCanons array de caras; cada cara es un array de ≥1 capturas {data,size}.
  */
-function createFieldReader(facesCanons, grid){
+function createFieldReader(facesCanons, grid, classic = false){
   const per = grid * grid;
-  const rings = [], owner = [];
+  const shots = [], owner = [], weight = [];
   let labels = []; // cada captura arranca por su cuenta; luego, por cara
   facesCanons.forEach((list, f) => list.forEach(canon => {
     const p = prepare(canon, grid);
     if (!p.start) p.start = settleCapture(p.ring, grid);
-    rings.push(p.ring); owner.push(f); labels.push(p.start);
+    shots.push(p); owner.push(f); labels.push(p.start);
+    // Tomas con el cubo en la MISMA posición llevan el mismo reflejo y repiten el mismo
+    // error: entre todas cuentan como una, para que no aplasten a la tomada girada.
+    weight.push(classic ? 1 : 1 / list.filter(c => c.turn === canon.turn).length);
   }));
-  let known = facesCanons.map(() => null);
-  let faces = null;
+  const veils = shots.map(() => null);
+  const proven = facesCanons.map((list) => mergeSure(list.map(c => prepare(c, grid).sure), per));
+  let known = proven;
+  let faces = null, costs = [];
   function step(){
-    const costs = rings.map((ring, k) => cellCosts(ring, labels[k], known[owner[k]], grid));
-    faces = facesCanons.map((_, f) => fuse(costs.filter((_, k) => owner[k] === f), per));
-    faces.forEach((face, f) => {
-      const kn = known[f]; if (!kn) return;
-      for (let i = 0; i < per; i++) if (kn[i]){ face.labels[i] = kn[i] - 1; face.margin[i] = KNOWN_MARGIN; }
+    costs = shots.map((p, k) => {
+      if (classic) return cellCosts(p.ring, labels[k], known[owner[k]], grid);
+      const r = veilStep(p.light, labels[k], veils[k], grid); veils[k] = r.veil; return r.cost;
     });
-    labels = rings.map((_, k) => faces[owner[k]].labels);
+    faces = facesCanons.map((_, f) => fuse(costs.filter((_, k) => owner[k] === f), per, weight.filter((_, k) => owner[k] === f)));
+    faces.forEach((face, f) => applySure(face, known[f]));
+    labels = shots.map((_, k) => faces[owner[k]].labels);
   }
   return {
     grid, per,
     run(n){ for (let i = 0; i < n; i++) step(); return faces; },
     /** known[f][i] = color+1 si se conoce con certeza, 0 si no. */
-    setKnown(k){ known = k; },
+    setKnown(k){ known = k.map((x, f) => mergeSure([proven[f], x], per)); },
+    /** Lecturas alternativas de la cara f: cada toma por separado y con los dos modelos
+     * de color, que fallan en sitios distintos. */
+    takes(f){
+      const list = [];
+      shots.forEach((p, k) => {
+        if (owner[k] !== f) return;
+        for (const c of [costs[k], cellCosts(p.ring, p.start, known[f], grid)]) list.push(applySure(fuse([c], per), known[f]));
+      });
+      return list;
+    },
   };
+}
+
+/** Une los colores demostrados de varias fuentes (color+1; 0 = no se sabe). */
+function mergeSure(list, cells){
+  let out = null;
+  for (const k of list) if (k){ if (!out) out = new Uint8Array(cells); for (let i = 0; i < cells; i++) if (k[i]) out[i] = k[i]; }
+  return out;
+}
+function applySure(face, sure){
+  if (sure) for (let i = 0; i < sure.length; i++) if (sure[i]){ face.labels[i] = sure[i] - 1; face.margin[i] = KNOWN_MARGIN; }
+  return face;
 }
 
 /** Bytes de un tramo de celdas y, por byte, el margen de su celda más dudosa. */
@@ -394,6 +555,12 @@ function countFaceBlocks(face, grid, slot, parity){
     if (solved){ ok++; spreadBits(bits, off, rsEncodeBlock(solved.data, parity)); }
   }
   return { ok, total, known: () => knownCells(bits, 0, face.labels.length) };
+}
+/** Comprueba una lectura ya hecha por otro lector y, si valida, recuerda sus colores. */
+export function proveReading(canon, grid, labels, slot, parity){
+  const res = countFaceBlocks({ labels, margin: new Float32Array(labels.length).fill(KNOWN_MARGIN) }, grid, slot, parity);
+  if (res.total && res.ok === res.total){ const p = prepare(canon, grid); p.sure = mergeSure([p.sure, res.known()], labels.length); }
+  return res;
 }
 function spreadBits(bits, off, block){ block.forEach((v, q) => { for (let b = 0; b < 8; b++) bits[(off + q) * 8 + b] = (v >> (7 - b)) & 1; }); }
 function knownCells(bits, first, cells){
@@ -450,11 +617,7 @@ export function readCubeByField(facesCanons, grid, parities){
         if (!solved[i]) solved[i] = decodeSoftBlock(bytes.subarray(i * RS_N, (i + 1) * RS_N), m.subarray(i * RS_N, (i + 1) * RS_N), k, parity);
       }
       const now = solved.filter(Boolean).length;
-      if (now === numBlocks){
-        const payload = new Uint8Array(usable); let totalCorrected = 0;
-        solved.forEach((s, i) => { payload.set(s.data, i * k); totalCorrected += Math.max(0, s.corrected); });
-        return { payload, totalCorrected, parity, order };
-      }
+      if (now === numBlocks) return assemble(solved, usable, k, parity, order);
       // Menos de un tercio legible: esta paridad/arranque no va a converger.
       if (now === count || now < numBlocks / 3) break;
       count = now;
@@ -466,6 +629,7 @@ export function readCubeByField(facesCanons, grid, parities){
       reader.setKnown(known);
       faces = reader.run(3);
     }
+    if (solveApart(solved, order, reader, k, parity) && solved.every(Boolean)) return assemble(solved, usable, k, parity, order);
     reader.setKnown(facesCanons.map(() => null));
     const failed = []; solved.forEach((s, i) => { if (!s) failed.push(i); });
     if (!bestFail || failed.length < bestFail.failed.length) bestFail = { failed, numBlocks, parity, order, ...perFace(failed, numBlocks, grid, order, doubt) };
@@ -473,18 +637,58 @@ export function readCubeByField(facesCanons, grid, parities){
   return bestFail;
 }
 
+function assemble(solved, usable, k, parity, order){
+  const payload = new Uint8Array(usable); let totalCorrected = 0;
+  solved.forEach((s, i) => { payload.set(s.data, i * k); totalCorrected += Math.max(0, s.corrected); });
+  return { payload, totalCorrected, parity, order };
+}
+
+/** Bloques que siguen fallando: se prueba cada lectura alternativa por separado y, si el
+ * bloque está repartido entre dos caras, cada pareja. Basta que UNA toma de cada cara
+ * tenga limpia su franja, aunque la suma de todas la ensucie. Devuelve si resolvió alguno. */
+function solveApart(solved, order, reader, k, parity){
+  const bytesPerFace = reader.per * 3 / 8; let any = false;
+  const takes = [], read = f => takes[f] || (takes[f] = reader.takes(f).map(t => bytesWithMargin(t.labels, t.margin)));
+  for (let i = 0; i < solved.length; i++){
+    if (solved[i]) continue;
+    const from = i * RS_N, slot = Math.floor(from / bytesPerFace), at = from - slot * bytesPerFace;
+    const cut = Math.min(RS_N, bytesPerFace - at), next = cut < RS_N ? read(order[slot + 1]) : [null];
+    for (const x of read(order[slot])) for (const y of next){
+      if (solved[i]) break;
+      const block = new Uint8Array(RS_N), margin = new Float32Array(RS_N);
+      block.set(x.bytes.subarray(at, at + cut)); margin.set(x.m.subarray(at, at + cut));
+      if (y){ block.set(y.bytes.subarray(0, RS_N - cut), cut); margin.set(y.m.subarray(0, RS_N - cut), cut); }
+      solved[i] = decodeSoftBlock(block, margin, k, parity);
+      if (solved[i]) any = true;
+    }
+  }
+  return any;
+}
+
 /** Reparte los bloques fallidos entre las CARAS DE ENTRADA. Si un bloque cruza de una
- * cara a otra, se culpa a la que tiene los bytes más dudosos en él. */
+ * cara a otra, se culpa a la que tiene en él los bytes más dudosos en promedio; si no
+ * está claro, a las dos (o solo a la que ya haya que repetir). */
 function perFace(failed, numBlocks, grid, order, margins){
   const bytesPerFace = grid * grid * 3 / 8, perFaceFailed = new Array(6).fill(0), perFaceTotal = new Array(6).fill(0);
-  const bad = new Set(failed);
+  const bad = new Set(failed), unclear = [];
   for (let i = 0; i < numBlocks; i++){
     const slotOf = byte => Math.min(5, Math.floor(byte / bytesPerFace));
     perFaceTotal[order[slotOf(i * RS_N + RS_N / 2)]]++;
     if (!bad.has(i)) continue;
-    const blame = new Float64Array(6); blame[slotOf(i * RS_N + RS_N / 2)] = 1e-6;
-    for (let b = i * RS_N; b < (i + 1) * RS_N; b++) blame[slotOf(b)] += 1 / (1 + margins[b]);
-    perFaceFailed[order[blame.indexOf(Math.max(...blame))]]++;
+    const first = slotOf(i * RS_N), last = slotOf((i + 1) * RS_N - 1);
+    if (first === last){ perFaceFailed[order[first]]++; continue; }
+    const sum = [0, 0], n = [0, 0];
+    for (let b = i * RS_N; b < (i + 1) * RS_N; b++){ const side = slotOf(b) - first; n[side]++; sum[side] += 1 / (1 + margins[b]); }
+    const a = sum[0] / n[0], z = sum[1] / n[1];
+    if (a > z * 1.15) perFaceFailed[order[first]]++;
+    else if (z > a * 1.15) perFaceFailed[order[last]]++;
+    else unclear.push([order[first], order[last]]);
+  }
+  // Dudoso: si una de las dos ya hay que repetirla, basta con esa.
+  for (const [a, z] of unclear){
+    const both = !perFaceFailed[a] && !perFaceFailed[z];
+    if (both || perFaceFailed[a]) perFaceFailed[a]++;
+    if (both || perFaceFailed[z]) perFaceFailed[z]++;
   }
   return { perFaceFailed, perFaceTotal };
 }
@@ -496,32 +700,42 @@ function perFace(failed, numBlocks, grid, order, margins){
  * @param canons capturas de la misma cara. @returns { ok, okBlocks, total, slot, grid }
  */
 export function checkFace(canons, slotHint, tiers, paritiesForGrid){
-  let best = null, sure = null;
-  const judge = (face, key, grid) => {
-    for (const parity of paritiesForGrid(grid)){
-      for (const slot of [slotHint, 0, 1, 2, 3, 4, 5]){
-        const { ok, total, known } = countFaceBlocks(face, grid, slot, parity);
-        if (!best || ok / total > best.okBlocks / best.total + 1e-9){ best = { okBlocks: ok, total, slot, grid, tier: key, parity }; sure = known; }
-        if (ok === total) return true;
-        if (ok) break; // un bloque válido ya prueba la posición: no hace falta probar otras
-      }
-    }
-    return false;
-  };
+  let best = null;
   for (const { key, grid } of rankTiers(canons.slice(0, 1), tiers)){
-    // Lo habitual: la toma nueva basta con un solo arranque. El trabajo completo (tres
-    // arranques y suma de tomas) se paga solo si eso no valida.
-    const first = prepare(canons[0], grid);
+    const per = grid * grid, first = prepare(canons[0], grid);
+    let sure = mergeSure(canons.map(c => prepare(c, grid).sure), per); // bloques demostrados por tomas anteriores
+    /** ¿Está la cara demostrada con esta lectura MÁS todo lo demostrado antes? */
+    const judge = face => {
+      applySure(face, sure);
+      for (const parity of paritiesForGrid(grid)){
+        for (const slot of [slotHint, 0, 1, 2, 3, 4, 5]){
+          const { ok, total, known } = countFaceBlocks(face, grid, slot, parity);
+          if (!best || ok / total > best.okBlocks / best.total + 1e-9) best = { okBlocks: ok, total, slot, grid, tier: key, parity };
+          if (!ok) continue;
+          first.sure = sure = mergeSure([sure, known()], per);
+          if (ok === total){ first.start = applySure(face, sure).labels; return true; }
+          break; // un bloque válido ya prueba la posición: no hace falta probar otras
+        }
+      }
+      return false;
+    };
+    const quickVeil = start => {
+      let face = { labels: start }, veil = null;
+      for (let i = 0; i < 2; i++){ const r = veilStep(first.light, face.labels, veil, grid); veil = r.veil; face = fuse([r.cost], per); }
+      return face;
+    };
+    // Lo habitual: la toma nueva basta con un solo arranque. Si no, el otro modelo de
+    // color, y solo entonces el trabajo completo (tres arranques y suma de tomas).
     if (!first.start){
-      const labels = settleCapture(first.ring, grid, START_RADII.slice(1, 2)), face = fuse([cellCosts(first.ring, labels, null, grid)], grid * grid);
-      if (judge(face, key, grid)){ first.start = face.labels; return { ok: true, ...best }; }
+      const start = settleCapture(first.ring, grid, START_RADII.slice(1, 2));
+      if (judge(quickVeil(start)) || judge(fuse([cellCosts(first.ring, start, sure, grid)], per))) return { ok: true, ...best };
     }
     const reader = createFieldReader([canons], grid);
-    if (judge(reader.run(2)[0], key, grid)) return { ok: true, ...best };
-    // Los bloques que ya validan son colores SEGUROS: se relee el resto apoyándose en ellos.
-    for (let round = 0, had = 0; round < 3 && best.grid === grid && best.okBlocks > had; round++){
-      had = best.okBlocks; reader.setKnown([sure()]);
-      if (judge(reader.run(2)[0], key, grid)) return { ok: true, ...best };
+    for (let round = 0; round < 3; round++){
+      const had = best && best.grid === grid ? best.okBlocks : 0;
+      if (round) reader.setKnown([sure]); // lo demostrado sirve de referencia para releer el resto
+      if (judge(reader.run(2)[0]) || (!round && judge(fuse([cellCosts(first.ring, first.start, sure, grid)], per)))) return { ok: true, ...best };
+      if (round && best.okBlocks <= had) break;
     }
   }
   return { ok: false, ...best };
@@ -536,7 +750,7 @@ const SURE_MARGIN = 6;
  * etiquetas y, por cara, cuántas celdas quedaron dudosas, para poder rechazar en vez
  * de aceptar basura en silencio. */
 export function readFacesUnchecked(facesCanons, grid){
-  const faces = createFieldReader(facesCanons, grid).run(3);
+  const faces = createFieldReader(facesCanons, grid, true).run(3); // SURE_MARGIN está medido con este costo
   return {
     cells: faces.map(f => f.labels),
     doubtful: faces.map(f => { let n = 0; for (const m of f.margin) if (m < SURE_MARGIN) n++; return n; }),
